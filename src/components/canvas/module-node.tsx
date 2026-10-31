@@ -341,4 +341,34 @@ function ModuleNodeView(props: NodeProps<ModuleFlowNode>) {
   );
 }
 
-export const ModuleNode = memo(ModuleNodeView);
+/*
+  A new data object is built for every node on every canvas render. Comparing
+  the fields that actually draw something means hovering one panel or row
+  re-renders that node, not all of them. Position and size are applied by React
+  Flow's wrapper, so they are not part of this comparison.
+*/
+function sameData(previous: ModuleNodeData, next: ModuleNodeData): boolean {
+  return (
+    previous.module === next.module &&
+    previous.label === next.label &&
+    previous.open === next.open &&
+    previous.files === next.files &&
+    previous.selected === next.selected &&
+    previous.hovered === next.hovered &&
+    previous.dimmed === next.dimmed &&
+    previous.highlightedFiles === next.highlightedFiles &&
+    previous.selectedFile === next.selectedFile &&
+    previous.hoveredFile === next.hoveredFile &&
+    previous.reveal === next.reveal &&
+    previous.onClose === next.onClose &&
+    previous.onSelectFile === next.onSelectFile &&
+    previous.onVisibleFilesChange === next.onVisibleFilesChange &&
+    previous.onHoverModule === next.onHoverModule &&
+    previous.onHoverFile === next.onHoverFile
+  );
+}
+
+export const ModuleNode = memo(
+  ModuleNodeView,
+  (previous, next) => sameData(previous.data, next.data),
+);
