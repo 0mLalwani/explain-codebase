@@ -11,7 +11,7 @@ import {
   type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 import type { RevealRequest, Selection } from "@/components/explorer/types";
 import { deriveEdges } from "@/lib/graph/edges";
@@ -75,6 +75,8 @@ function Canvas({
   const [scrolledVisible, setScrolledVisible] = useState<
     Record<string, readonly string[]>
   >({});
+  // True while a pan or zoom is in flight. A ref, so it never re-renders.
+  const moving = useRef(false);
 
   const labels = useMemo(
     () =>
@@ -219,14 +221,21 @@ function Canvas({
   );
 
   const handleHoverModule = useCallback(
-    (id: string | null) =>
-      onHover(id === null ? null : { kind: "module", id }),
+    (id: string | null) => {
+      // Panning slides nodes under a still cursor, which fires enter/leave
+      // continuously. Hover must not chase the pointer mid-move or every
+      // panel re-renders on every frame of the drag.
+      if (moving.current) return;
+      onHover(id === null ? null : { kind: "module", id });
+    },
     [onHover],
   );
 
   const handleHoverFile = useCallback(
-    (path: string | null) =>
-      onHover(path === null ? null : { kind: "file", path }),
+    (path: string | null) => {
+      if (moving.current) return;
+      onHover(path === null ? null : { kind: "file", path });
+    },
     [onHover],
   );
 
@@ -366,7 +375,8 @@ function Canvas({
             highlightedFiles: focus ? focus.keptFiles : null,
             selectedFile:
               selection?.kind === "file" ? selection.path : null,
-            hoveredFile: hoveredFilePath,
+            hoveredFile:
+              hoveredModuleId === entry.id ? hoveredFilePath : null,
             reveal,
             onClose: handleCloseModule,
             onSelectFile: handleSelectFile,
@@ -403,6 +413,15 @@ function Canvas({
       nodeTypes={nodeTypes}
       onNodeClick={handleNodeClick}
       onPaneClick={() => onSelect(null)}
+      onMoveStart={() => {
+        moving.current = true;
+        // A highlight left over from before the drag would stick until the
+        // pointer moves again.
+        onHover(null);
+      }}
+      onMoveEnd={() => {
+        moving.current = false;
+      }}
       fitView
       fitViewOptions={{ padding: 0.08 }}
       minZoom={0.12}
