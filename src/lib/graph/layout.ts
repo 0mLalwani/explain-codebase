@@ -120,11 +120,13 @@ export function layoutModules(
   const graph = new dagre.graphlib.Graph();
   graph.setGraph({
     rankdir: "LR",
-    nodesep: 6,
-    edgesep: 1,
-    ranksep: 24,
-    marginx: 0,
-    marginy: 0,
+    // Room to read: ranks sit well apart, and nodes in the same rank get air
+    // between them. The fit zooms out to compensate, which beats a huddle.
+    nodesep: 40,
+    edgesep: 12,
+    ranksep: 120,
+    marginx: 24,
+    marginy: 24,
     acyclicer: "greedy",
     ranker: "network-simplex",
   });
