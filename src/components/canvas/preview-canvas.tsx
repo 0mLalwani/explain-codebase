@@ -6,13 +6,12 @@ import {
   MarkerType,
   ReactFlow,
   ReactFlowProvider,
-  useReactFlow,
   type Edge,
   type NodeMouseHandler,
   type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 
 import type { RevealRequest, Selection } from "@/components/explorer/types";
 import { deriveEdges } from "@/lib/graph/edges";
@@ -20,7 +19,6 @@ import type { FoldResult, ModuleFile } from "@/lib/graph/fold";
 import { shortestUniqueLabels } from "@/lib/graph/labels";
 import {
   PANEL_VISIBLE_ROWS,
-  boundsOf,
   foldedSize,
   layoutModules,
   modulePairs,
@@ -164,39 +162,11 @@ function Canvas({
     [layoutNodes, pairs],
   );
 
-  const bounds = useMemo(
-    () => boundsOf(layoutNodes, positions),
-    [layoutNodes, positions],
-  );
-
-  const { fitBounds, getViewport, getZoom, setViewport } = useReactFlow();
-
   /*
-    Opening may zoom out; it may never zoom in. The open state is changed above
-    this component, but changing it does not move the viewport, so the effect
-    reads the viewport before fitting and puts it back if the fit would have
-    moved closer.
+    Opening or closing a panel leaves the viewport exactly where the user put
+    it. The panel's contents scroll themselves; the map never re-fits and never
+    throws away a zoom the user chose.
   */
-  const previousOpenCount = useRef(openModules.length);
-
-  useEffect(() => {
-    const previous = previousOpenCount.current;
-    previousOpenCount.current = openModules.length;
-
-    if (openModules.length <= previous) return;
-
-    const before = getViewport();
-    void fitBounds(bounds, { padding: 0.08 }).then(() => {
-      if (getZoom() >= before.zoom) setViewport(before);
-    });
-  }, [
-    openModules.length,
-    bounds,
-    fitBounds,
-    getViewport,
-    getZoom,
-    setViewport,
-  ]);
 
   // A closed panel's reported window is no use when it opens again. Clearing
   // it on close keeps a reopened panel from drawing last time's rows.
@@ -348,7 +318,10 @@ function Canvas({
           target: edge.to,
           sourceHandle: edge.sourceHandle,
           targetHandle: edge.targetHandle,
-          type: "smoothstep",
+          // A bezier leaves a handle horizontally and eases into the next
+          // rank, so crossing lines read as curves rather than tight elbows.
+          type: "default",
+          pathOptions: { curvature: 0.35 },
           selectable: false,
           focusable: false,
           style: {
