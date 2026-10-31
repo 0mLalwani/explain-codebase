@@ -9,7 +9,9 @@ import { ThemeToggle } from "@/components/theme-toggle";
 */
 export default function WorkspaceLayout({ children }: LayoutProps<"/">) {
   return (
-    <div className="flex min-h-full flex-1 flex-col">
+    // The workspace owns the viewport: the page itself never scrolls, each
+    // column scrolls inside its own bounds.
+    <div className="flex h-dvh flex-col overflow-hidden">
       <header className="flex h-11 shrink-0 items-center justify-between gap-4 border-b border-border px-3">
         <Link
           href="/dashboard"
@@ -28,7 +30,7 @@ export default function WorkspaceLayout({ children }: LayoutProps<"/">) {
           <UserButton />
         </div>
       </header>
-      <main className="flex min-h-0 flex-1 flex-col">{children}</main>
+      <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>
     </div>
   );
 }

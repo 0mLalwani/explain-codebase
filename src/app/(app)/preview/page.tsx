@@ -1,7 +1,7 @@
 import { join } from "node:path";
 
-import { PreviewCanvas } from "@/components/canvas/preview-canvas";
-import type { FileKind } from "@/lib/graph/fileKinds";
+import { PreviewExplorer } from "@/components/explorer/preview-explorer";
+import { KindSwatch } from "@/components/kind-swatch";
 import { countByFileKind } from "@/lib/graph/fileKinds";
 import type { SourceFile } from "@/lib/graph/fold";
 import { readParseResult } from "@/lib/parser/read";
@@ -12,38 +12,32 @@ import { readParseResult } from "@/lib/parser/read";
   the way in, so the types here come from the parser's contract rather than a
   cast. Regenerate it with:
 
-    npm run parse -- <excalidraw checkout> --out src/data/excalidraw.json --verify
+    npm run parse -- <excalidraw checkout> --out src/data/explain-codebase.json --verify
 
   This route and the data file go away once analyses are stored properly.
 */
-const DATA_FILE = join(process.cwd(), "src", "data", "explain-codebase.json");
+const DATA_FILE = join(process.cwd(), "src", "data", "excalidraw.json");
 const ANALYSIS = readParseResult(DATA_FILE);
 
-// Only what the canvas draws; the parser's output is not reshaped, just read.
+// Only what the canvas and pane draw; the parser's output is not reshaped,
+// just read.
 const FILES: SourceFile[] = ANALYSIS.files.map(
-  ({ path, folder, name, extension, fanIn, fanOut }) => ({
+  ({ path, folder, name, extension, lines, fanIn, fanOut }) => ({
     path,
     folder,
     name,
     extension,
+    lines,
     fanIn,
     fanOut,
   }),
 );
 
-// Literal class names, because Tailwind only sees what is written out.
-const SWATCH: Record<FileKind, string> = {
-  typescript: "bg-kind-typescript",
-  tsx: "bg-kind-tsx",
-  javascript: "bg-kind-javascript",
-  jsx: "bg-kind-jsx",
-};
-
 export default function PreviewPage() {
   const kinds = countByFileKind(FILES);
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[11rem_minmax(0,1fr)_18rem]">
+    <div className="grid min-h-0 flex-1 grid-cols-[11rem_minmax(0,1fr)_18rem] grid-rows-[minmax(0,1fr)] overflow-hidden">
       <aside
         aria-label="File categories"
         className="flex min-h-0 flex-col overflow-y-auto border-r border-border"
@@ -58,11 +52,11 @@ export default function PreviewPage() {
         </header>
         <ul>
           {kinds.map((row) => (
-            <li key={row.kind} className="flex items-center gap-2 px-3 py-1.5">
-              <span
-                aria-hidden
-                className={`size-2 shrink-0 rounded-sm ${SWATCH[row.kind]}`}
-              />
+            <li
+              key={row.kind}
+              className="flex items-center gap-2 px-3 py-1.5"
+            >
+              <KindSwatch kind={row.kind} />
               <span className="min-w-0 flex-1 truncate text-[11px]">
                 {row.label}
               </span>
@@ -74,15 +68,12 @@ export default function PreviewPage() {
         </ul>
       </aside>
 
-      <section aria-label="Dependency map" className="min-h-0 min-w-0">
-        <PreviewCanvas
-          repoName={ANALYSIS.repo.name}
-          files={FILES}
-          edges={ANALYSIS.edges}
-        />
-      </section>
-
-      <aside aria-label="Detail" className="min-h-0 border-l border-border" />
+      <PreviewExplorer
+        repoName={ANALYSIS.repo.name}
+        framework={ANALYSIS.repo.framework}
+        files={FILES}
+        edges={ANALYSIS.edges}
+      />
     </div>
   );
 }

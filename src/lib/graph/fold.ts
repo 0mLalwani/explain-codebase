@@ -13,7 +13,7 @@ import type { ParsedEdge, ParsedFile } from "../parser/types";
 /** What the parser knows about a file before it is placed in a module. */
 export type SourceFile = Pick<
   ParsedFile,
-  "path" | "folder" | "name" | "extension" | "fanIn" | "fanOut"
+  "path" | "folder" | "name" | "extension" | "lines" | "fanIn" | "fanOut"
 >;
 
 export type ModuleFile = SourceFile & {

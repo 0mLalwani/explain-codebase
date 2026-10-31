@@ -1,0 +1,117 @@
+"use client";
+
+import { useCallback, useMemo, useRef, useState } from "react";
+
+import { PreviewCanvas } from "@/components/canvas/preview-canvas";
+import { foldModules, type SourceFile } from "@/lib/graph/fold";
+import type { ParsedEdge } from "@/lib/parser/types";
+
+import { DetailPane } from "./detail-pane";
+import type { PaneTab, RevealRequest, Selection } from "./types";
+
+export type PreviewExplorerProps = {
+  repoName: string;
+  framework: string;
+  files: readonly SourceFile[];
+  edges: readonly ParsedEdge[];
+};
+
+/*
+  The map and the pane are one selection with two views of it, so the state
+  lives here rather than in either child. Every answer below is arithmetic over
+  data already in the browser; nothing here fetches.
+*/
+export function PreviewExplorer({
+  repoName,
+  framework,
+  files,
+  edges,
+}: PreviewExplorerProps) {
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [hover, setHover] = useState<Selection | null>(null);
+  const [openModules, setOpenModules] = useState<readonly string[]>([]);
+  // The open tab is deliberately independent of the selection: comparing
+  // explanations across files should not reopen it each time.
+  const [tab, setTab] = useState<PaneTab>("structure");
+  const [reveal, setReveal] = useState<RevealRequest | null>(null);
+  const revealNonce = useRef(0);
+
+  const folded = useMemo(() => foldModules(files, edges), [files, edges]);
+
+  const openModule = useCallback((id: string) => {
+    // Opening from the map is not a reveal: a request left over from an
+    // earlier pane click must not scroll a freshly opened panel.
+    setReveal(null);
+    setOpenModules((previous) =>
+      previous.includes(id) ? previous : [...previous, id],
+    );
+  }, []);
+
+  const closeModule = useCallback((id: string) => {
+    setOpenModules((previous) => previous.filter((item) => item !== id));
+    setSelection((previous) =>
+      previous?.kind === "module" && previous.id === id ? null : previous,
+    );
+  }, []);
+
+  /*
+    A path clicked in the pane may name a row inside a folded folder. Selecting
+    it is not enough if the row is not on screen, so open its module and ask
+    that panel to scroll the row into view.
+  */
+  const selectFile = useCallback(
+    (path: string) => {
+      const moduleId = folded.owner.get(path);
+      if (!moduleId) {
+        throw new Error(`Cannot select unknown file ${path}.`);
+      }
+
+      setSelection({ kind: "file", path });
+      revealNonce.current += 1;
+      setReveal({ path, nonce: revealNonce.current });
+      setOpenModules((previous) =>
+        previous.includes(moduleId) ? previous : [...previous, moduleId],
+      );
+    },
+    [folded],
+  );
+
+  return (
+    <>
+      <section aria-label="Dependency map" className="min-h-0 min-w-0">
+        <PreviewCanvas
+          repoName={repoName}
+          edges={edges}
+          folded={folded}
+          selection={selection}
+          hover={hover}
+          openModules={openModules}
+          reveal={reveal}
+          onSelect={setSelection}
+          onHover={setHover}
+          onOpenModule={openModule}
+          onCloseModule={closeModule}
+        />
+      </section>
+
+      <aside
+        aria-label="Detail"
+        className="flex min-h-0 flex-col border-l border-border"
+      >
+        <DetailPane
+          repoName={repoName}
+          framework={framework}
+          files={files}
+          edges={edges}
+          folded={folded}
+          selection={selection}
+          hover={hover}
+          tab={tab}
+          onTabChange={setTab}
+          onSelectFile={selectFile}
+          onHover={setHover}
+        />
+      </aside>
+    </>
+  );
+}
