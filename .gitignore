@@ -3,7 +3,6 @@
 *AGENTS.md
 .agents
 *skills-lock.json
-/data
 
 # dependencies
 /node_modules

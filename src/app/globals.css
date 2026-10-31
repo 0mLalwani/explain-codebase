@@ -7,7 +7,8 @@
   express "media query OR attribute" in a single selector.
 
   Only the four decisions from the project doc live here: one blue accent,
-  greyscale surfaces, and a border. Phase 4 adds direction colours.
+  greyscale surfaces, and a border. Phase 4 adds the file-kind hues the rail
+  needs; direction colours join them when edges are drawn.
 */
 :root {
   --surface: #ffffff;
@@ -17,6 +18,13 @@
   --border: #e5e5e5;
   --accent: #2563eb;
   --accent-foreground: #ffffff;
+  --kind-typescript: #4f46e5;
+  --kind-tsx: #0d9488;
+  --kind-javascript: #c026d3;
+  --kind-jsx: #65a30d;
+  --edge: #b4b4b4;
+  --incoming: #059669;
+  --outgoing: #d97706;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -28,6 +36,13 @@
     --border: #26262a;
     --accent: #3b82f6;
     --accent-foreground: #ffffff;
+    --kind-typescript: #818cf8;
+    --kind-tsx: #2dd4bf;
+    --kind-javascript: #e879f9;
+    --kind-jsx: #a3e635;
+    --edge: #3f3f46;
+    --incoming: #34d399;
+    --outgoing: #fbbf24;
   }
 }
 
@@ -39,6 +54,13 @@
   --border: #26262a;
   --accent: #3b82f6;
   --accent-foreground: #ffffff;
+  --kind-typescript: #818cf8;
+  --kind-tsx: #2dd4bf;
+  --kind-javascript: #e879f9;
+  --kind-jsx: #a3e635;
+  --edge: #3f3f46;
+  --incoming: #34d399;
+  --outgoing: #fbbf24;
 }
 
 @theme inline {
@@ -49,6 +71,13 @@
   --color-border: var(--border);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-kind-typescript: var(--kind-typescript);
+  --color-kind-tsx: var(--kind-tsx);
+  --color-kind-javascript: var(--kind-javascript);
+  --color-kind-jsx: var(--kind-jsx);
+  --color-edge: var(--edge);
+  --color-incoming: var(--incoming);
+  --color-outgoing: var(--outgoing);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
