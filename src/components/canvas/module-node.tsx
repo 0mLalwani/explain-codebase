@@ -7,8 +7,16 @@ import {
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
+import type { RevealRequest } from "@/components/explorer/types";
 import {
   FOLDED_SOURCE_HANDLE,
   FOLDED_TARGET_HANDLE,
@@ -27,13 +35,20 @@ export type ModuleNodeData = {
   /** Every file in the module, already in row order. */
   files: ModuleFile[];
   selected: boolean;
+  /** The pane is pointing at this module, or at a file inside it. */
+  hovered: boolean;
   dimmed: boolean;
   /** Null means nothing is dimmed. Rows outside this set fade. */
   highlightedFiles: ReadonlySet<string> | null;
   selectedFile: string | null;
+  /** The file the pane is pointing at directly, if any. */
+  hoveredFile: string | null;
+  reveal: RevealRequest | null;
   onClose: (id: string) => void;
-  onSelectFile: (moduleId: string, path: string) => void;
+  onSelectFile: (path: string) => void;
   onVisibleFilesChange: (moduleId: string, paths: string[]) => void;
+  onHoverModule: (id: string | null) => void;
+  onHoverFile: (path: string | null) => void;
 };
 
 export type ModuleFlowNode = Node<ModuleNodeData, "module">;
@@ -45,18 +60,32 @@ const HANDLE_CLASS =
 
 function Frame({
   selected,
+  hovered,
   dimmed,
+  onMouseEnter,
+  onMouseLeave,
   children,
 }: {
   selected: boolean;
+  hovered: boolean;
   dimmed: boolean;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
   children: ReactNode;
 }) {
   return (
     <div
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       className={`flex h-full w-full flex-col overflow-hidden rounded-sm border bg-surface ${
-        selected ? "border-accent" : "border-border"
-      } ${dimmed ? "opacity-30" : ""}`}
+        selected
+          ? "border-accent"
+          : hovered
+            ? "border-accent/60"
+            : "border-border"
+      } ${hovered ? "ring-1 ring-inset ring-accent/40" : ""} ${
+        dimmed ? "opacity-30" : ""
+      }`}
     >
       {children}
     </div>
@@ -65,7 +94,13 @@ function Frame({
 
 function FoldedNode({ data }: { data: ModuleNodeData }) {
   return (
-    <Frame selected={data.selected} dimmed={data.dimmed}>
+    <Frame
+      selected={data.selected}
+      hovered={data.hovered}
+      dimmed={data.dimmed}
+      onMouseEnter={() => data.onHoverModule(data.module.id)}
+      onMouseLeave={() => data.onHoverModule(null)}
+    >
       <div className="flex min-h-0 flex-1 flex-col justify-center gap-0.5 px-2">
         <span
           className="truncate font-mono text-[11px] leading-tight"
@@ -99,15 +134,22 @@ function FoldedNode({ data }: { data: ModuleNodeData }) {
 const OVERSCAN = 2;
 
 function OpenPanel({ data }: { data: ModuleNodeData }) {
-  const { module: entry, highlightedFiles } = data;
+  const {
+    module: entry,
+    highlightedFiles,
+    reveal,
+    files,
+    onVisibleFilesChange,
+  } = data;
   const listRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<number | null>(null);
   const lastReport = useRef<string>("");
+  const lastReveal = useRef(0);
   const updateNodeInternals = useUpdateNodeInternals();
 
   const [rowWindow, setRowWindow] = useState(() => ({
     start: 0,
-    end: Math.min(data.files.length, PANEL_VISIBLE_ROWS + OVERSCAN),
+    end: Math.min(files.length, PANEL_VISIBLE_ROWS + OVERSCAN),
   }));
 
   /*
@@ -116,31 +158,31 @@ function OpenPanel({ data }: { data: ModuleNodeData }) {
     the DOM, which keeps their handle count small, and the canvas is told which
     rows are actually visible so it can draw only their edges.
   */
-  const sync = () => {
+  const sync = useCallback(() => {
     const list = listRef.current;
-    if (!list || data.files.length === 0) return;
+    if (!list || files.length === 0) return;
 
     const first = Math.floor(list.scrollTop / PANEL_ROW_HEIGHT);
     const last = Math.min(
-      data.files.length - 1,
+      files.length - 1,
       Math.ceil((list.scrollTop + list.clientHeight) / PANEL_ROW_HEIGHT) - 1,
     );
 
     const start = Math.max(0, first - OVERSCAN);
-    const end = Math.min(data.files.length, last + 1 + OVERSCAN);
+    const end = Math.min(files.length, last + 1 + OVERSCAN);
     setRowWindow((previous) =>
       previous.start === start && previous.end === end
         ? previous
         : { start, end },
     );
 
-    const paths = data.files.slice(first, last + 1).map((file) => file.path);
+    const paths = files.slice(first, last + 1).map((file) => file.path);
     const key = paths.join("\n");
     if (key !== lastReport.current) {
       lastReport.current = key;
-      data.onVisibleFilesChange(entry.id, paths);
+      onVisibleFilesChange(entry.id, paths);
     }
-  };
+  }, [files, onVisibleFilesChange, entry.id]);
 
   const handleScroll = () => {
     if (frameRef.current !== null) return;
@@ -157,13 +199,41 @@ function OpenPanel({ data }: { data: ModuleNodeData }) {
     [],
   );
 
+  /*
+    A path clicked in the pane names a row that may be below the panel's scroll
+    window. Reveal it once per request; the scroll handler takes over from
+    there, so the row is selected, visible, and its edges are drawn.
+  */
+  useEffect(() => {
+    if (!reveal || reveal.nonce === lastReveal.current) return;
+
+    const index = files.findIndex((file) => file.path === reveal.path);
+    if (index === -1) return;
+
+    lastReveal.current = reveal.nonce;
+    const list = listRef.current;
+    if (!list) return;
+
+    list.scrollTop = Math.max(
+      0,
+      index * PANEL_ROW_HEIGHT - PANEL_ROW_HEIGHT,
+    );
+    sync();
+  }, [reveal, files, sync]);
+
   // Handles moved because the list scrolled; edges have to be re-anchored.
   useEffect(() => {
     updateNodeInternals(entry.id);
   }, [rowWindow, entry.id, updateNodeInternals]);
 
   return (
-    <Frame selected={data.selected} dimmed={data.dimmed}>
+    <Frame
+      selected={data.selected}
+      hovered={data.hovered}
+      dimmed={data.dimmed}
+      onMouseEnter={() => data.onHoverModule(entry.id)}
+      onMouseLeave={() => data.onHoverModule(null)}
+    >
       <button
         type="button"
         onClick={(event) => {
@@ -193,15 +263,16 @@ function OpenPanel({ data }: { data: ModuleNodeData }) {
         className="nowheel min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-color:var(--border)_transparent] scrollbar-thin"
       >
         <div
-          style={{ height: data.files.length * PANEL_ROW_HEIGHT }}
+          style={{ height: files.length * PANEL_ROW_HEIGHT }}
           className="relative"
         >
-          {data.files
+          {files
             .slice(rowWindow.start, rowWindow.end)
             .map((file, offset) => {
               const rowDimmed =
                 highlightedFiles !== null && !highlightedFiles.has(file.path);
               const rowSelected = data.selectedFile === file.path;
+              const rowHovered = data.hoveredFile === file.path;
               const index = rowWindow.start + offset;
 
               return (
@@ -218,13 +289,17 @@ function OpenPanel({ data }: { data: ModuleNodeData }) {
                     type="button"
                     onClick={(event) => {
                       event.stopPropagation();
-                      data.onSelectFile(entry.id, file.path);
+                      data.onSelectFile(file.path);
                     }}
+                    onMouseEnter={() => data.onHoverFile(file.path)}
+                    onMouseLeave={() => data.onHoverModule(entry.id)}
                     title={file.path}
                     className={`flex h-full w-full items-center gap-2 border-l-2 px-2 text-left ${
                       rowSelected
                         ? "border-accent bg-surface-muted"
-                        : "border-transparent hover:bg-surface-muted"
+                        : rowHovered
+                          ? "border-accent/60 bg-accent/10"
+                          : "border-transparent hover:bg-surface-muted"
                     } ${rowDimmed ? "opacity-30" : ""}`}
                   >
                     <span className="min-w-0 flex-1 truncate font-mono text-[10px]">

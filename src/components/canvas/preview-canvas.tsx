@@ -10,17 +10,13 @@ import {
   type Edge,
   type NodeMouseHandler,
   type NodeTypes,
-  type Viewport,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import type { RevealRequest, Selection } from "@/components/explorer/types";
 import { deriveEdges } from "@/lib/graph/edges";
-import {
-  foldModules,
-  type ModuleFile,
-  type SourceFile,
-} from "@/lib/graph/fold";
+import type { FoldResult, ModuleFile } from "@/lib/graph/fold";
 import { shortestUniqueLabels } from "@/lib/graph/labels";
 import {
   PANEL_VISIBLE_ROWS,
@@ -36,15 +32,24 @@ import type { ParsedEdge } from "@/lib/parser/types";
 
 import { ModuleNode, type ModuleFlowNode } from "./module-node";
 
+/*
+  The canvas is controlled: selection, hover and which panels are open live
+  above it, because the detail pane reads and writes the same state. Everything
+  the canvas derives for itself is a pure function of the parsed data.
+*/
 export type PreviewCanvasProps = {
   repoName: string;
-  files: readonly SourceFile[];
   edges: readonly ParsedEdge[];
+  folded: FoldResult;
+  selection: Selection | null;
+  hover: Selection | null;
+  openModules: readonly string[];
+  reveal: RevealRequest | null;
+  onSelect: (selection: Selection | null) => void;
+  onHover: (target: Selection | null) => void;
+  onOpenModule: (id: string) => void;
+  onCloseModule: (id: string) => void;
 };
-
-type Selection =
-  | { kind: "module"; id: string }
-  | { kind: "file"; moduleId: string; path: string };
 
 const nodeTypes = { module: ModuleNode } satisfies NodeTypes;
 
@@ -55,15 +60,23 @@ const EDGE_OUTGOING = "var(--outgoing)";
 const compareText = (left: string, right: string): number =>
   left < right ? -1 : left > right ? 1 : 0;
 
-function Canvas({ repoName, files, edges }: PreviewCanvasProps) {
-  const [openModules, setOpenModules] = useState<readonly string[]>([]);
-  const [selection, setSelection] = useState<Selection | null>(null);
+function Canvas({
+  repoName,
+  edges,
+  folded,
+  selection,
+  hover,
+  openModules,
+  reveal,
+  onSelect,
+  onHover,
+  onOpenModule,
+  onCloseModule,
+}: PreviewCanvasProps) {
   // Which rows each open panel's scroll window currently shows.
   const [scrolledVisible, setScrolledVisible] = useState<
     Record<string, readonly string[]>
   >({});
-
-  const folded = useMemo(() => foldModules(files, edges), [files, edges]);
 
   const labels = useMemo(
     () =>
@@ -158,53 +171,47 @@ function Canvas({ repoName, files, edges }: PreviewCanvasProps) {
 
   const { fitBounds, getViewport, getZoom, setViewport } = useReactFlow();
 
-  // Opening may zoom out; it may never zoom in. The fit runs after the layout
-  // with the new panel is committed, and is undone if it would have moved
-  // closer than the viewport the user was already looking at.
-  const fitAfterOpen = useRef(false);
-  const viewportBeforeOpen = useRef<Viewport | null>(null);
-
-  const openModule = useCallback(
-    (id: string) => {
-      viewportBeforeOpen.current = getViewport();
-      fitAfterOpen.current = true;
-      setOpenModules((previous) =>
-        previous.includes(id) ? previous : [...previous, id],
-      );
-    },
-    [getViewport],
-  );
+  /*
+    Opening may zoom out; it may never zoom in. The open state is changed above
+    this component, but changing it does not move the viewport, so the effect
+    reads the viewport before fitting and puts it back if the fit would have
+    moved closer.
+  */
+  const previousOpenCount = useRef(openModules.length);
 
   useEffect(() => {
-    if (!fitAfterOpen.current || !viewportBeforeOpen.current) return;
+    const previous = previousOpenCount.current;
+    previousOpenCount.current = openModules.length;
 
-    fitAfterOpen.current = false;
-    const before = viewportBeforeOpen.current;
-    viewportBeforeOpen.current = null;
+    if (openModules.length <= previous) return;
 
+    const before = getViewport();
     void fitBounds(bounds, { padding: 0.08 }).then(() => {
       if (getZoom() >= before.zoom) setViewport(before);
     });
-  }, [openModules, bounds, fitBounds, getZoom, setViewport]);
+  }, [
+    openModules.length,
+    bounds,
+    fitBounds,
+    getViewport,
+    getZoom,
+    setViewport,
+  ]);
 
-  const closeModule = useCallback((id: string) => {
-    setOpenModules((previous) => previous.filter((item) => item !== id));
-    setScrolledVisible((previous) => {
-      if (!(id in previous)) return previous;
-      const next = { ...previous };
-      delete next[id];
-      return next;
-    });
-    setSelection((previous) =>
-      previous?.kind === "module" && previous.id === id ? null : previous,
-    );
-  }, []);
-  // Closing returns the layout to exactly the picture before opening, so the
-  // viewport is left where it was rather than fitted again.
-
-  const selectFile = useCallback((moduleId: string, path: string) => {
-    setSelection({ kind: "file", moduleId, path });
-  }, []);
+  // A closed panel's reported window is no use when it opens again. Clearing
+  // it on close keeps a reopened panel from drawing last time's rows.
+  const handleCloseModule = useCallback(
+    (id: string) => {
+      setScrolledVisible((previous) => {
+        if (!(id in previous)) return previous;
+        const next = { ...previous };
+        delete next[id];
+        return next;
+      });
+      onCloseModule(id);
+    },
+    [onCloseModule],
+  );
 
   // A panel reports the rows inside its scroll window. Comparing the arrays
   // keeps a scroll that did not change the window from re-deriving every edge.
@@ -230,11 +237,38 @@ function Canvas({ repoName, files, edges }: PreviewCanvasProps) {
       // Clicking a node selects it, and a folded node also opens. The spec
       // makes nodes selectable the same way rows are, and a click is the only
       // affordance a folded node offers.
-      setSelection({ kind: "module", id: node.id });
-      if (!open.has(node.id)) openModule(node.id);
+      onSelect({ kind: "module", id: node.id });
+      if (!open.has(node.id)) onOpenModule(node.id);
     },
-    [open, openModule],
+    [onSelect, open, onOpenModule],
   );
+
+  const handleSelectFile = useCallback(
+    (path: string) => onSelect({ kind: "file", path }),
+    [onSelect],
+  );
+
+  const handleHoverModule = useCallback(
+    (id: string | null) =>
+      onHover(id === null ? null : { kind: "module", id }),
+    [onHover],
+  );
+
+  const handleHoverFile = useCallback(
+    (path: string | null) =>
+      onHover(path === null ? null : { kind: "file", path }),
+    [onHover],
+  );
+
+  // The pane points at a file; its module is what the canvas can light up.
+  const hoveredModuleId = useMemo(() => {
+    if (!hover) return null;
+    return hover.kind === "module"
+      ? hover.id
+      : (folded.owner.get(hover.path) ?? null);
+  }, [hover, folded]);
+
+  const hoveredFilePath = hover?.kind === "file" ? hover.path : null;
 
   const focus = useMemo(() => {
     if (!selection) return null;
@@ -249,8 +283,9 @@ function Canvas({ repoName, files, edges }: PreviewCanvasProps) {
       );
       for (const file of selected?.files ?? []) keptFiles.add(file.path);
     } else {
-      keptModules.add(selection.moduleId);
       keptFiles.add(selection.path);
+      const moduleId = folded.owner.get(selection.path);
+      if (moduleId) keptModules.add(moduleId);
     }
 
     for (const edge of edges) {
@@ -353,13 +388,18 @@ function Canvas({ repoName, files, edges }: PreviewCanvasProps) {
             open: open.has(entry.id),
             files: rows,
             selected: selection?.kind === "module" && selection.id === entry.id,
+            hovered: hoveredModuleId === entry.id,
             dimmed: focus ? !focus.keptModules.has(entry.id) : false,
             highlightedFiles: focus ? focus.keptFiles : null,
             selectedFile:
               selection?.kind === "file" ? selection.path : null,
-            onClose: closeModule,
-            onSelectFile: selectFile,
+            hoveredFile: hoveredFilePath,
+            reveal,
+            onClose: handleCloseModule,
+            onSelectFile: handleSelectFile,
             onVisibleFilesChange: handleVisibleFilesChange,
+            onHoverModule: handleHoverModule,
+            onHoverFile: handleHoverFile,
           },
         };
       }),
@@ -371,10 +411,15 @@ function Canvas({ repoName, files, edges }: PreviewCanvasProps) {
       labels,
       open,
       selection,
+      hoveredModuleId,
+      hoveredFilePath,
+      reveal,
       focus,
-      closeModule,
-      selectFile,
+      handleCloseModule,
+      handleSelectFile,
       handleVisibleFilesChange,
+      handleHoverModule,
+      handleHoverFile,
     ],
   );
 
@@ -384,7 +429,7 @@ function Canvas({ repoName, files, edges }: PreviewCanvasProps) {
       edges={flowEdges}
       nodeTypes={nodeTypes}
       onNodeClick={handleNodeClick}
-      onPaneClick={() => setSelection(null)}
+      onPaneClick={() => onSelect(null)}
       fitView
       fitViewOptions={{ padding: 0.08 }}
       minZoom={0.12}

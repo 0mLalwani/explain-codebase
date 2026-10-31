@@ -45,6 +45,18 @@ export type FileKindCount = {
   count: number;
 };
 
+/** The kind of one file, for the detail pane's header. */
+export function fileKindOf(extension: string): {
+  kind: FileKind;
+  label: string;
+} {
+  const spec = SPEC_BY_EXTENSION.get(extension.toLowerCase());
+  if (!spec) {
+    throw new Error(`No file kind for extension "${extension}".`);
+  }
+  return { kind: spec.id, label: spec.label };
+}
+
 type KindedFile = Pick<ParsedFile, "path" | "extension">;
 
 /*
