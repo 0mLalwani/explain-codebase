@@ -21,9 +21,12 @@ export type Database = {
           created_at: string
           failure_reason: string | null
           finished_at: string | null
+          framework: string | null
           id: string
           organization_id: string
           project_id: string
+          stage: string | null
+          stage_message: string | null
           started_at: string | null
           status: Database["public"]["Enums"]["analysis_status"]
         }
@@ -33,9 +36,12 @@ export type Database = {
           created_at?: string
           failure_reason?: string | null
           finished_at?: string | null
+          framework?: string | null
           id?: string
           organization_id: string
           project_id: string
+          stage?: string | null
+          stage_message?: string | null
           started_at?: string | null
           status?: Database["public"]["Enums"]["analysis_status"]
         }
@@ -45,9 +51,12 @@ export type Database = {
           created_at?: string
           failure_reason?: string | null
           finished_at?: string | null
+          framework?: string | null
           id?: string
           organization_id?: string
           project_id?: string
+          stage?: string | null
+          stage_message?: string | null
           started_at?: string | null
           status?: Database["public"]["Enums"]["analysis_status"]
         }
