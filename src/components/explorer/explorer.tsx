@@ -2,20 +2,22 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import { PreviewCanvas } from "@/components/canvas/preview-canvas";
+import { DependencyCanvas } from "@/components/canvas/canvas";
 import { countByFileKind, fileKindOf, type FileKind } from "@/lib/graph/fileKinds";
 import { foldModules, type SourceFile } from "@/lib/graph/fold";
-import type { ParsedEdge } from "@/lib/parser/types";
+import type { Coverage, ParsedEdge } from "@/lib/parser/types";
 
 import { CategoryRail } from "./category-rail";
+import { CoverageBanner } from "./coverage-banner";
 import { DetailPane } from "./detail-pane";
 import type { PaneTab, RevealRequest, Selection } from "./types";
 
-export type PreviewExplorerProps = {
+export type ExplorerProps = {
   repoName: string;
   framework: string;
   files: readonly SourceFile[];
   edges: readonly ParsedEdge[];
+  coverage: Coverage;
 };
 
 /*
@@ -23,12 +25,13 @@ export type PreviewExplorerProps = {
   lives here rather than in any child. Every answer below is arithmetic over
   data already in the browser; nothing here fetches.
 */
-export function PreviewExplorer({
+export function Explorer({
   repoName,
   framework,
   files,
   edges,
-}: PreviewExplorerProps) {
+  coverage,
+}: ExplorerProps) {
   const [selection, setSelection] = useState<Selection | null>(null);
   const [hover, setHover] = useState<Selection | null>(null);
   const [openModules, setOpenModules] = useState<readonly string[]>([]);
@@ -102,21 +105,27 @@ export function PreviewExplorer({
         onSelect={setActiveKind}
       />
 
-      <section aria-label="Dependency map" className="min-h-0 min-w-0">
-        <PreviewCanvas
-          repoName={repoName}
-          edges={edges}
-          folded={folded}
-          selection={selection}
-          hover={hover}
-          openModules={openModules}
-          reveal={reveal}
-          matching={matching}
-          onSelect={setSelection}
-          onHover={setHover}
-          onOpenModule={openModule}
-          onCloseModule={closeModule}
-        />
+      <section
+        aria-label="Dependency map"
+        className="flex min-h-0 min-w-0 flex-col"
+      >
+        <CoverageBanner coverage={coverage} />
+        <div className="min-h-0 flex-1">
+          <DependencyCanvas
+            repoName={repoName}
+            edges={edges}
+            folded={folded}
+            selection={selection}
+            hover={hover}
+            openModules={openModules}
+            reveal={reveal}
+            matching={matching}
+            onSelect={setSelection}
+            onHover={setHover}
+            onOpenModule={openModule}
+            onCloseModule={closeModule}
+          />
+        </div>
       </section>
 
       <aside

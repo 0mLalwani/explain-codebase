@@ -1,7 +1,10 @@
 import { auth } from "@clerk/nextjs/server";
 import { Suspense } from "react";
 
-import { listAnalyses, type AnalysisListItem } from "@/lib/analyses/queries";
+import { AnalyseForm } from "@/components/dashboard/analyse-form";
+import { AnalysisList } from "@/components/dashboard/analysis-list";
+import { listAnalyses } from "@/lib/analyses/queries";
+import { serverNow } from "@/lib/clock";
 
 /*
   The list is scoped by the database, not by this file. Switching organization
@@ -10,7 +13,7 @@ import { listAnalyses, type AnalysisListItem } from "@/lib/analyses/queries";
 */
 export default function DashboardPage() {
   return (
-    <Suspense fallback={<AnalysesSkeleton />}>
+    <Suspense fallback={<DashboardSkeleton />}>
       <Workspace />
     </Suspense>
   );
@@ -30,44 +33,12 @@ async function Workspace() {
           {orgId ?? "no organization"} · {orgRole ?? "—"}
         </p>
       </header>
+      <AnalyseForm />
       {analyses.length === 0 ? (
         <EmptyState />
       ) : (
-        <div className="min-h-0 overflow-auto">
-          <div className="grid grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)_9rem] gap-x-4 border-b border-border px-3 py-1.5 text-[10px] uppercase tracking-wide text-muted-foreground">
-            <span>Repository</span>
-            <span>State</span>
-            <span>Detail</span>
-            <span>Created</span>
-          </div>
-          {analyses.map((analysis) => (
-            <AnalysisRow key={analysis.id} analysis={analysis} />
-          ))}
-        </div>
+        <AnalysisList items={analyses} now={serverNow()} />
       )}
-    </div>
-  );
-}
-
-function AnalysisRow({ analysis }: { analysis: AnalysisListItem }) {
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)_9rem] items-baseline gap-x-4 border-b border-border px-3 py-2">
-      <span className="flex min-w-0 items-baseline gap-2">
-        <span className="truncate text-xs">{analysis.project.name}</span>
-        <span className="truncate font-mono text-[11px] text-muted-foreground">
-          {withoutProtocol(analysis.project.repoUrl)}
-        </span>
-      </span>
-      <span className="font-mono text-[11px]">{analysis.status}</span>
-      <span
-        className="truncate font-mono text-[11px] text-muted-foreground"
-        title={analysis.failureReason ?? undefined}
-      >
-        {analysis.failureReason ?? ""}
-      </span>
-      <span className="font-mono text-[11px] text-muted-foreground">
-        {timestamp(analysis.createdAt)}
-      </span>
     </div>
   );
 }
@@ -77,19 +48,23 @@ function EmptyState() {
     <div className="flex flex-1 flex-col items-center justify-center gap-1 px-6 text-center">
       <p className="text-xs">No analyses in this organization yet.</p>
       <p className="text-[11px] text-muted-foreground">
-        An analysis belongs to the whole team, so it appears here for everyone.
+        Paste a public GitHub repository above. An analysis belongs to the whole
+        team, so it appears here for everyone.
       </p>
     </div>
   );
 }
 
-function AnalysesSkeleton() {
+function DashboardSkeleton() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex items-baseline justify-between gap-4 border-b border-border px-3 py-2">
         <h1 className="text-[13px] font-semibold">Analyses</h1>
         <p className="font-mono text-[11px] text-muted-foreground">…</p>
       </header>
+      <div className="border-b border-border px-3 py-2">
+        <span className="block h-6 w-full rounded-sm bg-surface-muted" />
+      </div>
       <div>
         {["a", "b", "c"].map((key) => (
           <div
@@ -105,14 +80,4 @@ function AnalysesSkeleton() {
       </div>
     </div>
   );
-}
-
-function withoutProtocol(url: string) {
-  return url.replace(/^https?:\/\//, "").replace(/\/$/, "");
-}
-
-// Postgres sends ISO timestamps; a fixed-width slice keeps them monospace and
-// identical on server and client rather than drifting by locale.
-function timestamp(iso: string) {
-  return iso.slice(0, 16).replace("T", " ");
 }
