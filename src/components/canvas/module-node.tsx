@@ -40,6 +40,10 @@ export type ModuleNodeData = {
   dimmed: boolean;
   /** Null means nothing is dimmed. Rows outside this set fade. */
   highlightedFiles: ReadonlySet<string> | null;
+  /** Files in the rail's chosen category. Null means no category is on. */
+  matchedFiles: ReadonlySet<string> | null;
+  /** How many of this module's files are in that category; null when none is on. */
+  matchedCount: number | null;
   selectedFile: string | null;
   /** The file the pane is pointing at directly, if any. */
   hoveredFile: string | null;
@@ -137,6 +141,8 @@ function OpenPanel({ data }: { data: ModuleNodeData }) {
   const {
     module: entry,
     highlightedFiles,
+    matchedFiles,
+    matchedCount,
     reveal,
     files,
     onVisibleFilesChange,
@@ -247,7 +253,9 @@ function OpenPanel({ data }: { data: ModuleNodeData }) {
           {data.label}
         </span>
         <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-          {entry.files.length} files
+          {matchedCount === null
+            ? `${entry.files.length} files`
+            : `${matchedCount}/${entry.files.length} files`}
         </span>
         <span className="ml-auto shrink-0 font-mono text-[10px] text-muted-foreground">
           in {entry.fanIn} · out {entry.fanOut}
@@ -269,8 +277,14 @@ function OpenPanel({ data }: { data: ModuleNodeData }) {
           {files
             .slice(rowWindow.start, rowWindow.end)
             .map((file, offset) => {
+              // A panel with no matched file fades as a whole, so its rows do
+              // not need to fade twice and disappear.
               const rowDimmed =
-                highlightedFiles !== null && !highlightedFiles.has(file.path);
+                (highlightedFiles !== null &&
+                  !highlightedFiles.has(file.path)) ||
+                (matchedCount !== 0 &&
+                  matchedFiles !== null &&
+                  !matchedFiles.has(file.path));
               const rowSelected = data.selectedFile === file.path;
               const rowHovered = data.hoveredFile === file.path;
               const index = rowWindow.start + offset;
@@ -357,6 +371,8 @@ function sameData(previous: ModuleNodeData, next: ModuleNodeData): boolean {
     previous.hovered === next.hovered &&
     previous.dimmed === next.dimmed &&
     previous.highlightedFiles === next.highlightedFiles &&
+    previous.matchedFiles === next.matchedFiles &&
+    previous.matchedCount === next.matchedCount &&
     previous.selectedFile === next.selectedFile &&
     previous.hoveredFile === next.hoveredFile &&
     previous.reveal === next.reveal &&
