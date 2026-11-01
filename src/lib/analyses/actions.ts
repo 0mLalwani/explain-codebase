@@ -10,7 +10,7 @@ import {
   runAnalysis,
   type PreparedAnalysis,
 } from "@/lib/pipeline/run";
-import type { Client } from "@/lib/pipeline/store";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type StartState = { error: string } | null;
@@ -21,16 +21,20 @@ export type StartState = { error: string } | null;
   first stage lands, and the database is what drives the updates. The run is not
   a queue and not a worker; it is this process finishing a request it already
   answered.
+
+  Which is why the run gets its own client: the scheduled work has no request
+  left to take a token from, so it authenticates with the service role and names
+  the organization on every query. The caller's right to this organization was
+  already checked by the user client that prepared the analysis.
 */
 function schedule(
-  client: Client,
   organizationId: string,
   prepared: PreparedAnalysis,
 ): void {
   after(async () => {
     try {
       await runAnalysis({
-        client,
+        client: createSupabaseAdminClient(),
         organizationId,
         analysisId: prepared.analysisId,
         ref: prepared.ref,
@@ -68,7 +72,7 @@ export async function startAnalysis(
     return { error: messageOf(error) };
   }
 
-  if (!prepared.reused) schedule(client, orgId, prepared);
+  if (!prepared.reused) schedule(orgId, prepared);
 
   redirect(`/analyses/${prepared.analysisId}`);
 }
@@ -112,7 +116,7 @@ export async function rerunAnalysis(formData: FormData): Promise<void> {
     rerun: true,
   });
 
-  if (!prepared.reused) schedule(client, orgId, prepared);
+  if (!prepared.reused) schedule(orgId, prepared);
 
   redirect(`/analyses/${prepared.analysisId}`);
 }

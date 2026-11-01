@@ -136,9 +136,12 @@ export function AnalysisList({
             >
               {detail}
             </span>
+            {/* The time is formatted in the viewer's zone, so the server render
+                and the browser's first paint differ by design. */}
             <time
               dateTime={row.createdAt}
               title={fullTimestamp(row.createdAt)}
+              suppressHydrationWarning
               className="font-mono text-[11px] text-muted-foreground"
             >
               {timestamp(row.createdAt)}

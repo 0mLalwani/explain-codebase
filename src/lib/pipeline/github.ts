@@ -1,3 +1,5 @@
+import { formatBytes } from "@/lib/format";
+
 import { messageOf } from "./errors";
 
 /*
@@ -11,6 +13,13 @@ const GITHUB_API = "https://api.github.com";
 const GITHUB_ARCHIVE = "https://codeload.github.com";
 const REQUEST_TIMEOUT_MS = 30_000;
 const ARCHIVE_TIMEOUT_MS = 120_000;
+
+/*
+  The archive is buffered in memory before it is extracted, so its size has to
+  be bounded before it gets there. GitHub declares the length up front; the
+  streamed total is what is actually enforced.
+*/
+const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
 
 const GITHUB_HEADERS = {
   Accept: "application/vnd.github+json",
@@ -158,6 +167,50 @@ async function githubFailure(
   return new Error(`GitHub returned ${response.status}${detail}.`);
 }
 
+async function readArchiveBody(response: Response): Promise<Uint8Array> {
+  const declared = response.headers.get("content-length");
+  if (declared !== null && Number(declared) > MAX_ARCHIVE_BYTES) {
+    throw new Error(
+      `The repository archive is ${formatBytes(Number(declared))}, over the ${formatBytes(MAX_ARCHIVE_BYTES)} limit.`,
+    );
+  }
+
+  if (response.body === null) {
+    throw new Error("GitHub returned an archive with no body.");
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+
+    total += value.byteLength;
+    if (total > MAX_ARCHIVE_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error(
+        `The repository archive is larger than the ${formatBytes(MAX_ARCHIVE_BYTES)} limit.`,
+      );
+    }
+
+    chunks.push(value);
+  }
+
+  if (total === 0) throw new Error("GitHub returned an empty archive.");
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return bytes;
+}
+
 export async function fetchRepositoryArchive(
   ref: RepositoryRef,
 ): Promise<RepositoryArchive> {
@@ -209,10 +262,7 @@ export async function fetchRepositoryArchive(
 
   if (!response.ok) throw await githubFailure(response, "archive");
 
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.byteLength === 0) {
-    throw new Error("GitHub returned an empty archive.");
-  }
+  const bytes = await readArchiveBody(response);
 
   return { commitSha, bytes };
 }

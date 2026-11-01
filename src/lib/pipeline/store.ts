@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { isStale } from "@/lib/analyses/stale";
 import type { ParseResult } from "@/lib/parser/types";
 import type { Database, Json } from "@/lib/supabase/database.types";
 
@@ -69,36 +70,35 @@ async function findAnalysis(
 ): Promise<{
   id: string;
   status: Database["public"]["Enums"]["analysis_status"];
+  startedAt: string | null;
 } | null> {
   const { data, error } = await client
     .from("analyses")
-    .select("id, status")
+    .select("id, status, started_at")
     .eq("project_id", projectId)
     .maybeSingle();
 
   if (error) throw new Error(`Could not read the analysis: ${error.message}`);
+  if (data === null) return null;
 
-  return data;
+  return { id: data.id, status: data.status, startedAt: data.started_at };
 }
 
+/*
+  The row is claimed before anything is cleared. Two reruns can arrive together,
+  and the update only matches while the row still looks the way it was read, so
+  the loser stops instead of deleting the winner's files.
+*/
 async function resetAnalysis(
   client: Client,
-  analysisId: string,
-): Promise<void> {
-  // Files cascade to edges, routes, roles, explanations and insights, so a
-  // failed run leaves nothing behind for the retry to trip over.
-  const { error: filesError } = await client
-    .from("files")
-    .delete()
-    .eq("analysis_id", analysisId);
-
-  if (filesError) {
-    throw new Error(
-      `Could not clear the previous analysis: ${filesError.message}`,
-    );
-  }
-
-  const { error } = await client
+  organizationId: string,
+  existing: {
+    id: string;
+    status: Database["public"]["Enums"]["analysis_status"];
+    startedAt: string | null;
+  },
+): Promise<boolean> {
+  const claim = client
     .from("analyses")
     .update({
       status: "parsing",
@@ -111,9 +111,36 @@ async function resetAnalysis(
       started_at: new Date().toISOString(),
       finished_at: null,
     })
-    .eq("id", analysisId);
+    .eq("id", existing.id)
+    .eq("organization_id", organizationId)
+    .eq("status", existing.status);
+
+  const { data, error } = await (
+    existing.startedAt === null
+      ? claim.is("started_at", null)
+      : claim.eq("started_at", existing.startedAt)
+  )
+    .select("id")
+    .maybeSingle();
 
   if (error) throw new Error(`Could not restart the analysis: ${error.message}`);
+  if (data === null) return false;
+
+  // Files cascade to edges, routes, roles, explanations and insights, so a
+  // failed run leaves nothing behind for the retry to trip over.
+  const { error: filesError } = await client
+    .from("files")
+    .delete()
+    .eq("analysis_id", existing.id)
+    .eq("organization_id", organizationId);
+
+  if (filesError) {
+    throw new Error(
+      `Could not clear the previous analysis: ${filesError.message}`,
+    );
+  }
+
+  return true;
 }
 
 export async function ensureAnalysis(
@@ -131,17 +158,26 @@ export async function ensureAnalysis(
     const existing = await findAnalysis(client, projectId);
 
     if (existing) {
-      // A live run is never replaced: the second paste follows it instead.
-      if (existing.status === "parsing") {
-        return { ...existing, run: false };
+      /*
+        A live run is never replaced: the second paste follows it instead. A
+        stale one is not live. Nothing here has a timeout, so "parsing" past the
+        stale window means the process died, and the re-run button has to be
+        able to take that row back.
+      */
+      const stale = isStale(existing.status, existing.startedAt, Date.now());
+
+      if (existing.status === "parsing" && !(options.rerun && stale)) {
+        return { id: existing.id, status: "parsing", run: false };
       }
 
       // Re-running is a deliberate act from the analysis, not a second paste.
       if (existing.status === "ready" && !options.rerun) {
-        return { ...existing, run: false };
+        return { id: existing.id, status: "ready", run: false };
       }
 
-      await resetAnalysis(client, existing.id);
+      const claimed = await resetAnalysis(client, organizationId, existing);
+      if (!claimed) return { id: existing.id, status: "parsing", run: false };
+
       return { id: existing.id, status: "parsing", run: true };
     }
 
@@ -172,6 +208,7 @@ export async function ensureAnalysis(
 
 export async function advanceStage(
   client: Client,
+  organizationId: string,
   analysisId: string,
   stage: PipelineStage,
   message: string,
@@ -179,7 +216,8 @@ export async function advanceStage(
   const { error } = await client
     .from("analyses")
     .update({ stage, stage_message: message })
-    .eq("id", analysisId);
+    .eq("id", analysisId)
+    .eq("organization_id", organizationId);
 
   if (error) {
     throw new Error(`Could not record stage "${stage}": ${error.message}`);
@@ -188,25 +226,29 @@ export async function advanceStage(
 
 export async function recordCommit(
   client: Client,
+  organizationId: string,
   analysisId: string,
   commitSha: string,
 ): Promise<void> {
   const { error } = await client
     .from("analyses")
     .update({ commit_sha: commitSha })
-    .eq("id", analysisId);
+    .eq("id", analysisId)
+    .eq("organization_id", organizationId);
 
   if (error) throw new Error(`Could not record the commit: ${error.message}`);
 }
 
 export async function discardStoredRows(
   client: Client,
+  organizationId: string,
   analysisId: string,
 ): Promise<void> {
   const { error } = await client
     .from("files")
     .delete()
-    .eq("analysis_id", analysisId);
+    .eq("analysis_id", analysisId)
+    .eq("organization_id", organizationId);
 
   if (error) throw new Error(`Could not clear stored files: ${error.message}`);
 }
@@ -221,7 +263,7 @@ export async function storeParseResult(
 ): Promise<void> {
   const { analysisId, organizationId, result } = options;
 
-  await discardStoredRows(client, analysisId);
+  await discardStoredRows(client, organizationId, analysisId);
 
   const fileRows: Database["public"]["Tables"]["files"]["Insert"][] =
     result.files.map((file) => ({
@@ -295,13 +337,15 @@ export async function storeParseResult(
       failure_reason: null,
       finished_at: new Date().toISOString(),
     })
-    .eq("id", analysisId);
+    .eq("id", analysisId)
+    .eq("organization_id", organizationId);
 
   if (error) throw new Error(`Could not finish the analysis: ${error.message}`);
 }
 
 export async function markFailed(
   client: Client,
+  organizationId: string,
   analysisId: string,
   stage: PipelineStage,
   reason: string,
@@ -315,7 +359,8 @@ export async function markFailed(
       failure_reason: reason,
       finished_at: new Date().toISOString(),
     })
-    .eq("id", analysisId);
+    .eq("id", analysisId)
+    .eq("organization_id", organizationId);
 
   if (error) throw new Error(`Could not record the failure: ${error.message}`);
 }
