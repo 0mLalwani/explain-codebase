@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "parse": "tsx scripts/parse.ts"
+    "parse": "tsx scripts/parse.ts",
+    "ingest": "node --env-file=.env.local --import tsx scripts/ingest.ts"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.9.22",
@@ -17,7 +18,8 @@
     "dagre": "^0.8.5",
     "next": "16.4.3",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "tar": "^7.5.22"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
