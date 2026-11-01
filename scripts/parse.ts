@@ -17,7 +17,7 @@ const USAGE = `Usage: npm run parse -- <directory> [--out <file>] [--verify]
 
 Examples:
   npm run parse -- .
-  npm run parse -- . --out data/explain-codebase.json --verify`;
+  npm run parse -- . --out parse-result.json --verify`;
 
 type Args = {
   directory: string;
