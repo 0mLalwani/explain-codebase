@@ -17,12 +17,19 @@ export function baseName(file: Pick<FileSummary, "name">): string {
 }
 
 /*
-  The files a repository-wide framework claim covers: the root, or a root src/.
-  A nested package is a different project even when it happens to use Next.js,
-  so its config and its JSX never decide what this repository is.
+  The files a repository-wide framework claim covers: the root, a root src/,
+  and the framework folders that themselves live at the root. A nested package
+  is a different project even when it happens to use the same framework, so its
+  config and its JSX never decide what this repository is.
 */
+const ROOT_FRAMEWORK_DIRECTORIES = new Set(["app", "pages", "components"]);
+
 export function isRepositoryScope(path: string): boolean {
-  return !path.includes("/") || path.startsWith("src/");
+  if (!path.includes("/")) return true;
+  if (path.startsWith("src/")) return true;
+
+  const first = path.slice(0, path.indexOf("/"));
+  return ROOT_FRAMEWORK_DIRECTORIES.has(first);
 }
 
 export function conventionalRole(file: FileSummary): string | null {

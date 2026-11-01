@@ -110,6 +110,9 @@ function appSegments(folder: string): string[] | null {
   for (const segment of folder.split("/")) {
     if (segment === "") continue;
     if (segment.startsWith("_") || segment.startsWith(".")) return null;
+    // Interception markers re-address a route the adapter cannot resolve
+    // exactly, so the route is absent rather than reported at the wrong path.
+    if (segment.startsWith("(.")) return null;
     if (segment.startsWith("(") || segment.startsWith("@")) continue;
     segments.push(segment);
   }
