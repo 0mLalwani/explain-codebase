@@ -1,3 +1,5 @@
+import type { SourceFile } from "ts-morph";
+
 /*
   The shape written to disk is a contract. Phase 4 and everything after reads
   it and derives from it rather than reshaping it, so this file is the single
@@ -35,6 +37,35 @@ export const SKIP_REASONS = [
   "symbolic-link",
   "unreadable",
 ] as const;
+
+/** The methods a route row may name. Nothing outside this list is stored. */
+export const HTTP_METHODS = [
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "HEAD",
+  "OPTIONS",
+] as const;
+
+export type HttpMethod = (typeof HTTP_METHODS)[number];
+
+/** One role per file, decided by the framework adapter. */
+export type ParsedRole = {
+  path: string;
+  role: string;
+};
+
+/** A route exists only when the adapter recovered method and full pattern. */
+export type ParsedRoute = {
+  /** The file that declares the route. */
+  path: string;
+  method: HttpMethod;
+  /** Full path, always starting with "/". */
+  pattern: string;
+};
+
 
 export type SkipReason = (typeof SKIP_REASONS)[number];
 
@@ -90,14 +121,38 @@ export type ParseResult = {
   };
   files: ParsedFile[];
   edges: ParsedEdge[];
+  roles: ParsedRole[];
+  routes: ParsedRoute[];
   coverage: Coverage;
 };
 
 /** What an adapter gets to look at: paths, not contents. */
 export type FileSummary = Pick<ParsedFile, "path" | "folder" | "name" | "extension">;
 
+/** A parsed source file paired with its summary, for adapters that read syntax. */
+export type AdapterSource = {
+  file: FileSummary;
+  sourceFile: SourceFile;
+};
+
+export type AdapterInput = {
+  files: readonly FileSummary[];
+  sources: readonly AdapterSource[];
+};
+
+export type AdapterOutput = {
+  roles: ParsedRole[];
+  routes: ParsedRoute[];
+};
+
 export type FrameworkAdapter = {
   id: string;
   /** First adapter to return true wins; the fallback always returns true. */
   detect: (files: readonly FileSummary[]) => boolean;
+  /**
+   * Names roles and recovers routes. An adapter may only emit a role its
+   * taxonomy declares, and a route only when method and pattern both come from
+   * the syntax with no inference.
+   */
+  analyze: (input: AdapterInput) => AdapterOutput;
 };

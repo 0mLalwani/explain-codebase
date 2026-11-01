@@ -1,9 +1,10 @@
 import type { ParsedFile } from "../parser/types";
 
 /*
-  A file kind is the parser's extension and nothing else. Framework kinds
-  (page, route, component) belong in an adapter in a later phase; reading them
-  out of a path here would be inventing a classification the parser never made.
+  A file kind is the parser's extension and nothing else. The rail shows
+  framework roles from the adapter; these extension groups remain the folder
+  panel's vocabulary, because a folder is summarised by what its files are
+  written in.
 
   The four groups are deliberately coarse: they separate what the code is
   written in, which is all the parsed output can prove.

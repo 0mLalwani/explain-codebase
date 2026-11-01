@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 
-import { EDGE_KINDS, SKIP_REASONS } from "./types";
+import { EDGE_KINDS, HTTP_METHODS, SKIP_REASONS } from "./types";
 import type {
   Coverage,
   CoverageOutcome,
@@ -10,6 +10,8 @@ import type {
   KindOutcomes,
   ParsedEdge,
   ParsedFile,
+  ParsedRole,
+  ParsedRoute,
   ParseResult,
   SkippedFile,
 } from "./types";
@@ -97,6 +99,44 @@ function parseEdge(
   if (!paths.has(to)) throw new Error(`${where}.to is not a parsed file: ${to}`);
 
   return { from, to, kind };
+}
+
+function parseRole(
+  value: unknown,
+  where: string,
+  paths: ReadonlySet<string>,
+): ParsedRole {
+  const role = object(value, where);
+  const path = text(role.path, `${where}.path`);
+
+  if (!paths.has(path)) {
+    throw new Error(`${where}.path is not a parsed file: ${path}`);
+  }
+
+  return { path, role: text(role.role, `${where}.role`) };
+}
+
+function parseRoute(
+  value: unknown,
+  where: string,
+  paths: ReadonlySet<string>,
+): ParsedRoute {
+  const route = object(value, where);
+  const path = text(route.path, `${where}.path`);
+  const pattern = text(route.pattern, `${where}.pattern`);
+
+  if (!paths.has(path)) {
+    throw new Error(`${where}.path is not a parsed file: ${path}`);
+  }
+  if (!pattern.startsWith("/")) {
+    throw new Error(`${where}.pattern does not start at the root: ${pattern}`);
+  }
+
+  return {
+    path,
+    method: oneOf(route.method, `${where}.method`, HTTP_METHODS),
+    pattern,
+  };
 }
 
 function parseKindOutcomes(value: unknown, where: string): KindOutcomes {
@@ -247,6 +287,14 @@ function parseResult(value: unknown, where: string): ParseResult {
     parseEdge(item, `${where}.edges[${index}]`, paths),
   );
 
+  const roles = array(root.roles, `${where}.roles`).map((item, index) =>
+    parseRole(item, `${where}.roles[${index}]`, paths),
+  );
+
+  const routes = array(root.routes, `${where}.routes`).map((item, index) =>
+    parseRoute(item, `${where}.routes[${index}]`, paths),
+  );
+
   return {
     version: 1,
     repo: {
@@ -255,6 +303,8 @@ function parseResult(value: unknown, where: string): ParseResult {
     },
     files,
     edges,
+    roles,
+    routes,
     coverage: parseCoverage(root.coverage, `${where}.coverage`, files.length),
   };
 }

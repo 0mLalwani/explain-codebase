@@ -1,6 +1,16 @@
+import { cache } from "react";
+
 import type { SourceFile } from "@/lib/graph/fold";
 import { readCoverage } from "@/lib/parser/read";
-import type { Coverage, EdgeKind, ParsedEdge } from "@/lib/parser/types";
+import { HTTP_METHODS } from "@/lib/parser/types";
+import type {
+  Coverage,
+  EdgeKind,
+  HttpMethod,
+  ParsedEdge,
+  ParsedRole,
+  ParsedRoute,
+} from "@/lib/parser/types";
 import type { Database, Json } from "@/lib/supabase/database.types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -24,7 +34,7 @@ export type AnalysisSummary = {
   };
 };
 
-export async function getAnalysis(
+async function readAnalysis(
   analysisId: string,
 ): Promise<AnalysisSummary | null> {
   const supabase = await createSupabaseServerClient();
@@ -59,6 +69,12 @@ export async function getAnalysis(
   };
 }
 
+/*
+  The page and its metadata both need this row in one request. Caching the read
+  keeps it one query without threading the result through two entry points.
+*/
+export const getAnalysis = cache(readAnalysis);
+
 type FileRow = {
   id: string;
   path: string;
@@ -74,9 +90,22 @@ type EdgeRow = {
   kind: string;
 };
 
+type RoleRow = {
+  file_id: string;
+  role: string;
+};
+
+type RouteRow = {
+  file_id: string;
+  method: string;
+  path: string;
+};
+
 export type AnalysisGraph = {
   files: SourceFile[];
   edges: ParsedEdge[];
+  roles: ParsedRole[];
+  routes: ParsedRoute[];
   coverage: Coverage;
 };
 
@@ -114,6 +143,17 @@ function edgeKindOf(value: string): EdgeKind {
     default:
       throw new Error(`The database holds an unknown edge kind: "${value}".`);
   }
+}
+
+function httpMethodOf(value: string): HttpMethod {
+  if ((HTTP_METHODS as readonly string[]).includes(value)) {
+    return value as HttpMethod;
+  }
+  throw new Error(`The database holds an unknown route method: "${value}".`);
+}
+
+function compareText(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 export async function getAnalysisGraph(
@@ -161,6 +201,42 @@ export async function getAnalysisGraph(
     throw new Error("This analysis has no coverage report, so it cannot be drawn.");
   }
 
+  const roleRows: RoleRow[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from("file_roles")
+      .select("file_id, role")
+      .eq("analysis_id", analysis.id)
+      .order("id", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error) throw new Error(`Could not read the roles: ${error.message}`);
+    if (data === null) {
+      throw new Error("Could not read the roles: the database returned no rows.");
+    }
+
+    roleRows.push(...data);
+    if (data.length < PAGE_SIZE) break;
+  }
+
+  const routeRows: RouteRow[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from("routes")
+      .select("file_id, method, path")
+      .eq("analysis_id", analysis.id)
+      .order("id", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error) throw new Error(`Could not read the routes: ${error.message}`);
+    if (data === null) {
+      throw new Error("Could not read the routes: the database returned no rows.");
+    }
+
+    routeRows.push(...data);
+    if (data.length < PAGE_SIZE) break;
+  }
+
   const coverage = readCoverage(analysis.coverage, files.length);
   const pathById = new Map(files.map((file) => [file.id, file.path]));
 
@@ -177,9 +253,40 @@ export async function getAnalysisGraph(
     return { from, to, kind: edgeKindOf(edge.kind) };
   });
 
+  const roles: ParsedRole[] = roleRows.map((row) => {
+    const path = pathById.get(row.file_id);
+    if (path === undefined) {
+      throw new Error(
+        `Role for ${row.file_id} does not belong to a stored file.`,
+      );
+    }
+    return { path, role: row.role };
+  });
+
+  roles.sort((left, right) => compareText(left.path, right.path));
+
+  const routes: ParsedRoute[] = routeRows.map((row) => {
+    const path = pathById.get(row.file_id);
+    if (path === undefined) {
+      throw new Error(
+        `Route ${row.method} ${row.path} does not belong to a stored file.`,
+      );
+    }
+    return { path, method: httpMethodOf(row.method), pattern: row.path };
+  });
+
+  routes.sort(
+    (left, right) =>
+      compareText(left.pattern, right.pattern) ||
+      compareText(left.method, right.method) ||
+      compareText(left.path, right.path),
+  );
+
   return {
     files: files.map(toSourceFile),
     edges: parsedEdges,
+    roles,
+    routes,
     coverage,
   };
 }

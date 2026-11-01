@@ -7,7 +7,7 @@ export type Selection =
   | { kind: "module"; id: string }
   | { kind: "file"; path: string };
 
-export type PaneTab = "structure" | "explanation";
+export type PaneTab = "structure" | "routes" | "explanation";
 
 /**
  * One-shot request to bring a file's row into view. The nonce lets the same

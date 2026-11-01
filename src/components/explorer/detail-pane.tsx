@@ -12,13 +12,15 @@ import {
   type Loop,
 } from "@/lib/graph/insights";
 import { reachedWithoutImport } from "@/lib/graph/reached";
+import { countByRole } from "@/lib/graph/roles";
 import {
   WALK_DEPTH,
   walkEdges,
   type WalkDirection,
   type WalkResult,
 } from "@/lib/graph/walk";
-import type { ParsedEdge } from "@/lib/parser/types";
+import type { ParsedEdge, ParsedRole, ParsedRoute } from "@/lib/parser/types";
+import { frameworkLabel, roleLabel } from "@/lib/roles/taxonomy";
 
 import type { PaneTab, Selection } from "./types";
 
@@ -27,6 +29,8 @@ export type DetailPaneProps = {
   framework: string;
   files: readonly SourceFile[];
   edges: readonly ParsedEdge[];
+  roles: readonly ParsedRole[];
+  routes: readonly ParsedRoute[];
   folded: FoldResult;
   selection: Selection | null;
   hover: Selection | null;
@@ -43,6 +47,7 @@ type RowHandlers = Pick<
 
 const TABS: readonly { id: PaneTab; label: string }[] = [
   { id: "structure", label: "Structure" },
+  { id: "routes", label: "Routes" },
   { id: "explanation", label: "Explanation" },
 ];
 
@@ -228,6 +233,8 @@ function RepositoryStructure({
   framework,
   files,
   edges,
+  roles,
+  routes,
   folded,
   hover,
   onSelectFile,
@@ -240,6 +247,8 @@ function RepositoryStructure({
   | "framework"
   | "files"
   | "edges"
+  | "roles"
+  | "routes"
   | "folded"
   | "hover"
   | "onSelectFile"
@@ -253,9 +262,10 @@ function RepositoryStructure({
     [files, edges],
   );
 
-  // No framework adapter exists yet, so no file has a role. Stating the count
-  // is honest; pretending zero were unidentified would not be.
-  const unidentified = files.length;
+  const unidentified = useMemo(
+    () => countByRole(files, roles, framework).unidentified,
+    [files, roles, framework],
+  );
 
   const handlers: RowHandlers = { folded, hover, onSelectFile, onHover };
 
@@ -266,7 +276,7 @@ function RepositoryStructure({
           {repoName}
         </h2>
         <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-          Framework: {framework === "none" ? "none detected" : framework}
+          Framework: {frameworkLabel(framework)}
         </p>
       </header>
 
@@ -279,15 +289,15 @@ function RepositoryStructure({
 
         <dt
           className="text-muted-foreground"
-          title="No framework adapter is in this phase, so no route is recovered."
+          title="Routes whose method and full pattern both came from the code."
         >
           Routes
         </dt>
-        <dd className="text-right text-muted-foreground">none detected</dd>
+        <dd className="text-right tabular-nums">{routes.length}</dd>
 
         <dt
           className="text-muted-foreground"
-          title="No framework adapter is in this phase, so no file has a role."
+          title="Files no framework adapter identified."
         >
           No role
         </dt>
@@ -540,6 +550,9 @@ function InsightsPanel({
 function FileStructure({
   files,
   edges,
+  framework,
+  roles,
+  routes,
   folded,
   path,
   hover,
@@ -549,6 +562,9 @@ function FileStructure({
   DetailPaneProps,
   | "files"
   | "edges"
+  | "framework"
+  | "roles"
+  | "routes"
   | "folded"
   | "hover"
   | "onSelectFile"
@@ -559,6 +575,8 @@ function FileStructure({
     [files, edges, path],
   );
   const kind = fileKindOf(detail.file.extension);
+  const role = roles.find((assignment) => assignment.path === path);
+  const fileRoutes = routes.filter((route) => route.path === path);
 
   /*
     Which walk is showing belongs to this pane, not to the map: it is a reading
@@ -593,7 +611,8 @@ function FileStructure({
           {detail.file.path}
         </button>
         <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
-          {kind.label} · {detail.file.lines} lines
+          {kind.label} · {role === undefined ? "No role" : roleLabel(framework, role.role)} ·{" "}
+          {detail.file.lines} lines
         </p>
       </header>
 
@@ -635,6 +654,26 @@ function FileStructure({
           <PathRows paths={detail.importers} {...handlers} />
         )}
       </Section>
+
+      {fileRoutes.length > 0 && (
+        <Section title="Routes" count={fileRoutes.length}>
+          <ul>
+            {fileRoutes.map((route) => (
+              <li
+                key={`${route.method} ${route.pattern}`}
+                className="grid grid-cols-[3.25rem_minmax(0,1fr)] gap-2 px-3 py-1"
+              >
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {route.method}
+                </span>
+                <span className="break-all font-mono text-[10px] leading-snug">
+                  {route.pattern}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
     </div>
   );
 }
@@ -677,6 +716,74 @@ function FolderStructure({
           ))}
         </ul>
       </Section>
+    </div>
+  );
+}
+
+function RouteTable({
+  framework,
+  routes,
+  hover,
+  onSelectFile,
+  onHover,
+}: Pick<
+  DetailPaneProps,
+  "framework" | "routes" | "hover" | "onSelectFile" | "onHover"
+>) {
+  if (routes.length === 0) {
+    return (
+      <div className="px-3 py-3">
+        <p className="text-[11px]">No routes were recovered.</p>
+        <p className="mt-1 text-[10px] text-muted-foreground">
+          {framework === "none"
+            ? "No framework adapter matched this repository."
+            : "No route in this repository could be read with both its method and full pattern."}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <header className="px-3 py-2">
+        <h2 className="text-[11px] font-semibold">Routes</h2>
+        <p className="font-mono text-[10px] text-muted-foreground">
+          {routes.length} recovered
+        </p>
+      </header>
+
+      <ul className="border-t border-border">
+        {routes.map((route) => {
+          const highlighted =
+            hover?.kind === "file" && hover.path === route.path;
+
+          return (
+            <li key={`${route.method} ${route.pattern}`}>
+              <button
+                type="button"
+                title={route.path}
+                onClick={() => onSelectFile(route.path)}
+                onMouseEnter={() => onHover({ kind: "file", path: route.path })}
+                onMouseLeave={() => onHover(null)}
+                className={`grid w-full grid-cols-[3.25rem_minmax(0,1fr)] items-baseline gap-2 px-3 py-1 text-left ${
+                  highlighted ? "bg-accent/10" : "hover:bg-surface-muted"
+                }`}
+              >
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {route.method}
+                </span>
+                <span className="break-all font-mono text-[10px] leading-snug">
+                  {route.pattern}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+
+      <p className="px-3 py-2 text-[10px] text-muted-foreground">
+        Click a route to open the file that declares it.
+      </p>
     </div>
   );
 }
@@ -725,7 +832,9 @@ export function DetailPane(props: DetailPaneProps) {
       </div>
 
       <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto">
-        {tab === "explanation" ? (
+        {tab === "routes" ? (
+          <RouteTable {...props} />
+        ) : tab === "explanation" ? (
           <ExplanationEmpty />
         ) : selection === null ? (
           <RepositoryStructure
