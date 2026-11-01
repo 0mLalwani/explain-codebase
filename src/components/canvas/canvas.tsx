@@ -35,7 +35,7 @@ import { ModuleNode, type ModuleFlowNode } from "./module-node";
   above it, because the detail pane reads and writes the same state. Everything
   the canvas derives for itself is a pure function of the parsed data.
 */
-export type PreviewCanvasProps = {
+export type DependencyCanvasProps = {
   repoName: string;
   edges: readonly ParsedEdge[];
   folded: FoldResult;
@@ -73,7 +73,7 @@ function Canvas({
   onHover,
   onOpenModule,
   onCloseModule,
-}: PreviewCanvasProps) {
+}: DependencyCanvasProps) {
   // Which rows each open panel's scroll window currently shows.
   const [scrolledVisible, setScrolledVisible] = useState<
     Record<string, readonly string[]>
@@ -476,7 +476,7 @@ function Canvas({
   );
 }
 
-export function PreviewCanvas(props: PreviewCanvasProps) {
+export function DependencyCanvas(props: DependencyCanvasProps) {
   return (
     <ReactFlowProvider>
       <Canvas {...props} />
