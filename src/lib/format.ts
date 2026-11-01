@@ -9,24 +9,35 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function pad(value: number): string {
-  return String(value).padStart(2, "0");
-}
-
 /*
-  Postgres sends ISO timestamps in UTC. They are read back through the Date
-  object's local getters, so the row shows the time in the viewer's own zone
-  rather than the database's. Fixed-width fields keep the column monospace.
-*/
-export function timestamp(iso: string): string {
-  const date = new Date(iso);
+  Postgres sends ISO timestamps in UTC, and the column shows them in the zone
+  it is given rather than the database's. The zone is an argument because the
+  server cannot know the viewer's: it renders UTC, and the browser swaps in its
+  own zone once it is mounted, so both agree on first paint.
 
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  Fixed-width fields keep the column monospace.
+*/
+export function timestamp(iso: string, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(iso));
+
+  const field = (type: Intl.DateTimeFormatPartTypes): string =>
+    parts.find((part) => part.type === type)?.value ?? "";
+
+  return `${field("year")}-${field("month")}-${field("day")} ${field("hour")}:${field("minute")}`;
 }
 
 /** The same instant spelled out with its zone, for a tooltip. */
-export function fullTimestamp(iso: string): string {
+export function fullTimestamp(iso: string, timeZone: string): string {
   return new Intl.DateTimeFormat("en-GB", {
+    timeZone,
     day: "numeric",
     month: "short",
     year: "numeric",

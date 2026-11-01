@@ -2,7 +2,13 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import type { AnalysisListItem, AnalysisStatus } from "@/lib/analyses/queries";
 import {
@@ -35,6 +41,16 @@ export function AnalysisList({
   const supabase = useSupabaseBrowserClient();
   const [live, setLive] = useState<Record<string, LiveState>>({});
   const [now, setNow] = useState(initialNow);
+  /*
+    The server can only format UTC. The viewer's zone is a browser value, so it
+    is read through useSyncExternalStore: hydration uses the server snapshot and
+    React re-renders with the real zone right after, with no mismatch in between.
+  */
+  const timeZone = useSyncExternalStore(
+    subscribeToNothing,
+    viewerTimeZone,
+    serverTimeZone,
+  );
   // One catch-up read per mount: a run can end between the server render and
   // the socket opening.
   const caughtUp = useRef(false);
@@ -136,21 +152,34 @@ export function AnalysisList({
             >
               {detail}
             </span>
-            {/* The time is formatted in the viewer's zone, so the server render
-                and the browser's first paint differ by design. */}
             <time
               dateTime={row.createdAt}
-              title={fullTimestamp(row.createdAt)}
-              suppressHydrationWarning
+              title={fullTimestamp(row.createdAt, timeZone)}
               className="font-mono text-[11px] text-muted-foreground"
             >
-              {timestamp(row.createdAt)}
+              {timestamp(row.createdAt, timeZone)}
             </time>
           </Link>
         );
       })}
     </div>
   );
+}
+
+/*
+  Nothing ever changes the viewer's zone during a session, so there is nothing
+  to subscribe to; the snapshot just has to be stable between reads.
+*/
+function subscribeToNothing(): () => void {
+  return () => undefined;
+}
+
+function viewerTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+function serverTimeZone(): string {
+  return "UTC";
 }
 
 function detailOf(row: AnalysisListItem, stale: boolean): string {

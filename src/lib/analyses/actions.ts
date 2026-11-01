@@ -10,6 +10,7 @@ import {
   runAnalysis,
   type PreparedAnalysis,
 } from "@/lib/pipeline/run";
+import type { Client } from "@/lib/pipeline/store";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -26,15 +27,20 @@ export type StartState = { error: string } | null;
   left to take a token from, so it authenticates with the service role and names
   the organization on every query. The caller's right to this organization was
   already checked by the user client that prepared the analysis.
+
+  That client is built before the analysis is created or reset, not inside the
+  scheduled task: a missing key has to fail in front of the user, not leave a
+  row at "parsing" with nobody writing to it.
 */
 function schedule(
+  client: Client,
   organizationId: string,
   prepared: PreparedAnalysis,
 ): void {
   after(async () => {
     try {
       await runAnalysis({
-        client: createSupabaseAdminClient(),
+        client,
         organizationId,
         analysisId: prepared.analysisId,
         ref: prepared.ref,
@@ -65,6 +71,13 @@ export async function startAnalysis(
 
   const client = await createSupabaseServerClient();
 
+  let background: Client;
+  try {
+    background = createSupabaseAdminClient();
+  } catch (error) {
+    return { error: messageOf(error) };
+  }
+
   let prepared: PreparedAnalysis;
   try {
     prepared = await prepareAnalysis({ client, organizationId: orgId, repoUrl });
@@ -72,7 +85,7 @@ export async function startAnalysis(
     return { error: messageOf(error) };
   }
 
-  if (!prepared.reused) schedule(orgId, prepared);
+  if (!prepared.reused) schedule(background, orgId, prepared);
 
   redirect(`/analyses/${prepared.analysisId}`);
 }
@@ -95,6 +108,10 @@ export async function rerunAnalysis(formData: FormData): Promise<void> {
 
   const client = await createSupabaseServerClient();
 
+  // Built before the rerun resets anything: a missing key must not leave the
+  // row at "parsing" with no run behind it.
+  const background = createSupabaseAdminClient();
+
   // The row policy is what decides whether this analysis is the caller's.
   const { data, error } = await client
     .from("analyses")
@@ -116,7 +133,7 @@ export async function rerunAnalysis(formData: FormData): Promise<void> {
     rerun: true,
   });
 
-  if (!prepared.reused) schedule(orgId, prepared);
+  if (!prepared.reused) schedule(background, orgId, prepared);
 
   redirect(`/analyses/${prepared.analysisId}`);
 }

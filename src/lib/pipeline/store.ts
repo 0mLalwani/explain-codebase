@@ -135,6 +135,23 @@ async function resetAnalysis(
     .eq("organization_id", organizationId);
 
   if (filesError) {
+    /*
+      The row is already claimed. Leaving it at "parsing" would hide a run that
+      never started, so the failure is recorded best effort: the caller needs
+      the delete error, not whatever went wrong writing it down.
+    */
+    try {
+      await markFailed(
+        client,
+        organizationId,
+        existing.id,
+        "fetch",
+        filesError.message,
+      );
+    } catch {
+      // The row stays claimed; the error below is still the real one.
+    }
+
     throw new Error(
       `Could not clear the previous analysis: ${filesError.message}`,
     );
