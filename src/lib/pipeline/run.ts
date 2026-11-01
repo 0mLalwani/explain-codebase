@@ -1,3 +1,4 @@
+import { formatBytes } from "@/lib/format";
 import { parseRepository } from "@/lib/parser/parse";
 
 import { extractRepositoryArchive } from "./archive";
@@ -80,12 +81,6 @@ export type RunCounts = {
   edges: number;
 };
 
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 /*
   The whole run lives in one try/catch. If anything throws, the catch writes the
   stage it died in and the reason, so a row never sits at "parsing" with no
@@ -100,14 +95,25 @@ export async function runAnalysis(options: RunOptions): Promise<RunCounts> {
     next: PipelineStage,
     message: string,
   ): Promise<void> => {
-    await advanceStage(options.client, analysisId, next, message);
+    await advanceStage(
+      options.client,
+      options.organizationId,
+      analysisId,
+      next,
+      message,
+    );
     options.onStage?.(next, message);
   };
 
   try {
     await advance("fetch", "Resolving repository");
     const archive = await fetchRepositoryArchive(options.ref);
-    await recordCommit(options.client, analysisId, archive.commitSha);
+    await recordCommit(
+      options.client,
+      options.organizationId,
+      analysisId,
+      archive.commitSha,
+    );
     await advance(
       "fetch",
       `Downloaded ${formatBytes(archive.bytes.byteLength)} at ${archive.commitSha.slice(0, 7)}`,
@@ -153,13 +159,23 @@ export async function runAnalysis(options: RunOptions): Promise<RunCounts> {
     */
     let cleanupError: string | null = null;
     try {
-      await discardStoredRows(options.client, analysisId);
+      await discardStoredRows(
+        options.client,
+        options.organizationId,
+        analysisId,
+      );
     } catch (discardError) {
       cleanupError = messageOf(discardError);
     }
 
     try {
-      await markFailed(options.client, analysisId, stage, reason);
+      await markFailed(
+        options.client,
+        options.organizationId,
+        analysisId,
+        stage,
+        reason,
+      );
     } catch (failureError) {
       throw new Error(
         `Failed at ${stage}: ${reason}. Could not record the failure: ${messageOf(failureError)}`,

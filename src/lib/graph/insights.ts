@@ -19,7 +19,7 @@ export const INSIGHT_SENTENCES = {
   nothingImports:
     "No import points at these, so this is where reading starts.",
   loops: "These import each other, directly or through files in between.",
-  widelyImported: `More than ${WIDELY_IMPORTED_MIN} files import these.`,
+  widelyImported: `${WIDELY_IMPORTED_MIN} or more files import these.`,
   longFiles: `Over ${LONG_FILE_LINES.toLocaleString("en-US")} lines.`,
 } as const;
 

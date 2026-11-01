@@ -51,6 +51,14 @@ async function Workspace({ params }: { params: Promise<{ id: string }> }) {
     return <AnalysisProblem message={messageOf(error)} />;
   }
 
+  // A repository with no TypeScript or JavaScript in it parses to nothing.
+  // That is a real answer, and an empty canvas would read like a bug.
+  if (graph.files.length === 0) {
+    return (
+      <AnalysisProblem message="No TypeScript or JavaScript source files were parsed." />
+    );
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <AnalysisHeader
