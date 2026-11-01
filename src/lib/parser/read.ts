@@ -263,6 +263,16 @@ export function stringifyParseResult(result: ParseResult): string {
   return `${JSON.stringify(result, null, 2)}\n`;
 }
 
+/*
+  The coverage report stored on an analysis is the same contract as the one in
+  the result file, so it is read through the same validator rather than cast.
+  The file count comes from the rows that were stored, which is what catches a
+  map that would otherwise be drawn from a partial read.
+*/
+export function readCoverage(value: unknown, fileCount: number): Coverage {
+  return parseCoverage(value, "coverage", fileCount);
+}
+
 export function writeParseResult(filePath: string, result: ParseResult): void {
   mkdirSync(dirname(filePath), { recursive: true });
   writeFileSync(filePath, stringifyParseResult(result), "utf8");
