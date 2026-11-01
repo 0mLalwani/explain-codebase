@@ -1,13 +1,15 @@
 import { basename, dirname, resolve as resolvePath } from "node:path";
 
-import { Project } from "ts-morph";
+import { Project, type SourceFile } from "ts-morph";
 
-import { fallbackAdapter } from "./adapters/fallback";
-import { scanImports, type RawImport } from "./imports";
+import { roleCategories } from "../roles/taxonomy";
+import { ADAPTERS } from "./adapters";
+import { fallbackAdapter } from "./adapters/fallback";import { scanImports, type RawImport } from "./imports";
 import { toRepositoryPath } from "./paths";
 import { createModuleResolver } from "./resolve";
 import { readSourceText, walkRepository } from "./walk";
 import type {
+  AdapterOutput,
   CoverageOutcome,
   EdgeKind,
   FileSummary,
@@ -16,9 +18,12 @@ import type {
   KindOutcomes,
   ParsedEdge,
   ParsedFile,
+  ParsedRole,
+  ParsedRoute,
   ParseResult,
   SkippedFile,
 } from "./types";
+import { HTTP_METHODS } from "./types";
 
 /* Examples, not just counts. Capped so a broken repository can't grow the
    data file without limit; failuresOmitted says how many weren't kept. */
@@ -31,6 +36,7 @@ const compareText = (left: string, right: string): number =>
 type ScannedFile = {
   absolutePath: string;
   file: ParsedFile;
+  sourceFile: SourceFile;
   imports: RawImport[];
   nonLiteralDynamicImports: Array<{ line: number; text: string }>;
 };
@@ -62,6 +68,80 @@ function exclusionReason(
   if (ignored) return "ignored-directory";
 
   return "not-in-selection";
+}
+
+/*
+  The adapter's output is checked against the parsed files and its own
+  taxonomy. A role or route naming a file that was not parsed is a bug in the
+  adapter, not data to store. Identical method+pattern pairs are one route,
+  because two pages cannot be two URLs.
+*/
+function checkedOutput(
+  output: AdapterOutput,
+  framework: string,
+  paths: ReadonlySet<string>,
+): { roles: ParsedRole[]; routes: ParsedRoute[] } {
+  const allowed = new Set(roleCategories(framework).map((entry) => entry.id));
+  const roleByPath = new Map<string, string>();
+
+  for (const assignment of output.roles) {
+    if (!paths.has(assignment.path)) {
+      throw new Error(
+        `Adapter "${framework}" named a role for ${assignment.path}, which was not parsed.`,
+      );
+    }
+    if (!allowed.has(assignment.role)) {
+      throw new Error(
+        `Adapter "${framework}" used role "${assignment.role}", which its taxonomy does not declare.`,
+      );
+    }
+    const previous = roleByPath.get(assignment.path);
+    if (previous !== undefined) {
+      throw new Error(
+        `Adapter "${framework}" gave ${assignment.path} two roles: "${previous}" and "${assignment.role}".`,
+      );
+    }
+    roleByPath.set(assignment.path, assignment.role);
+  }
+
+  const seenRoutes = new Set<string>();
+  const routes: ParsedRoute[] = [];
+
+  for (const route of output.routes) {
+    if (!paths.has(route.path)) {
+      throw new Error(
+        `Adapter "${framework}" declared a route on ${route.path}, which was not parsed.`,
+      );
+    }
+    if (!(HTTP_METHODS as readonly string[]).includes(route.method)) {
+      throw new Error(
+        `Adapter "${framework}" declared the route method "${route.method}".`,
+      );
+    }
+    if (!route.pattern.startsWith("/")) {
+      throw new Error(
+        `Adapter "${framework}" declared the route "${route.pattern}", which does not start at the root.`,
+      );
+    }
+
+    const key = `${route.method}\u0000${route.pattern}`;
+    if (seenRoutes.has(key)) continue;
+    seenRoutes.add(key);
+    routes.push(route);
+  }
+
+  const roles = [...roleByPath]
+    .map(([path, role]) => ({ path, role }))
+    .sort((left, right) => compareText(left.path, right.path));
+
+  routes.sort(
+    (left, right) =>
+      compareText(left.pattern, right.pattern) ||
+      compareText(left.method, right.method) ||
+      compareText(left.path, right.path),
+  );
+
+  return { roles, routes };
 }
 
 export function parseRepository(
@@ -121,6 +201,7 @@ export function parseRepository(
       absolutePath: candidate.absolutePath,
       imports: scan.imports,
       nonLiteralDynamicImports: scan.nonLiteralDynamicImports,
+      sourceFile,
       file: {
         path: candidate.path,
         folder,
@@ -276,9 +357,28 @@ export function parseRepository(
   );
 
   const adapter =
-    [...(options.adapters ?? []), fallbackAdapter].find((candidate) =>
+    [...(options.adapters ?? ADAPTERS), fallbackAdapter].find((candidate) =>
       candidate.detect(summaries),
     ) ?? fallbackAdapter;
+
+  const sourceByPath = new Map(
+    scanned.map((entry) => [entry.file.path, entry.sourceFile]),
+  );
+
+  const output = checkedOutput(
+    adapter.analyze({
+      files: summaries,
+      sources: summaries.map((file) => {
+        const sourceFile = sourceByPath.get(file.path);
+        if (sourceFile === undefined) {
+          throw new Error(`No parsed source was kept for ${file.path}.`);
+        }
+        return { file, sourceFile };
+      }),
+    }),
+    adapter.id,
+    parsedPaths,
+  );
 
   return {
     version: 1,
@@ -288,6 +388,8 @@ export function parseRepository(
     },
     files,
     edges,
+    roles: output.roles,
+    routes: output.routes,
     coverage: {
       filesFound: files.length + skipped.length,
       filesParsed: files.length,

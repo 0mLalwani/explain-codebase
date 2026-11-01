@@ -128,6 +128,27 @@ function printResult(result: ParseResult): void {
     ).join(", ")}`,
   );
 
+  const roleCounts = new Map<string, number>();
+  for (const assignment of result.roles) {
+    roleCounts.set(assignment.role, (roleCounts.get(assignment.role) ?? 0) + 1);
+  }
+  row(
+    "roles",
+    `${result.roles.length}  ${[...roleCounts]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([role, count]) => `${role} ${count}`)
+      .join(", ")}`,
+  );
+  row("routes", result.routes.length);
+  for (const route of result.routes.slice(0, 10)) {
+    console.log(
+      `  ${route.method.padEnd(7)}${route.pattern}  ${route.path}`,
+    );
+  }
+  if (result.routes.length > 10) {
+    console.log(`  (+${result.routes.length - 10} more not shown)`);
+  }
+
   for (const kind of EDGE_KINDS) {
     const outcomes = coverage.outcomes[kind];
     const label =

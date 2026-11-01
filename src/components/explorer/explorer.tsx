@@ -3,9 +3,10 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { DependencyCanvas } from "@/components/canvas/canvas";
-import { countByFileKind, fileKindOf, type FileKind } from "@/lib/graph/fileKinds";
 import { foldModules, type SourceFile } from "@/lib/graph/fold";
-import type { Coverage, ParsedEdge } from "@/lib/parser/types";
+import { countByRole } from "@/lib/graph/roles";
+import type { Coverage, ParsedEdge, ParsedRole, ParsedRoute } from "@/lib/parser/types";
+import { UNIDENTIFIED_CATEGORY_ID } from "@/lib/roles/taxonomy";
 
 import { CategoryRail } from "./category-rail";
 import { CoverageBanner } from "./coverage-banner";
@@ -17,6 +18,8 @@ export type ExplorerProps = {
   framework: string;
   files: readonly SourceFile[];
   edges: readonly ParsedEdge[];
+  roles: readonly ParsedRole[];
+  routes: readonly ParsedRoute[];
   coverage: Coverage;
 };
 
@@ -30,6 +33,8 @@ export function Explorer({
   framework,
   files,
   edges,
+  roles,
+  routes,
   coverage,
 }: ExplorerProps) {
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -40,22 +45,30 @@ export function Explorer({
   const [tab, setTab] = useState<PaneTab>("structure");
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
   const revealNonce = useRef(0);
-  const [activeKind, setActiveKind] = useState<FileKind | null>(null);
+  const [activeRole, setActiveRole] = useState<string | null>(null);
 
   const folded = useMemo(() => foldModules(files, edges), [files, edges]);
-  const kinds = useMemo(() => countByFileKind(files), [files]);
+  const roleCounts = useMemo(
+    () => countByRole(files, roles, framework),
+    [files, roles, framework],
+  );
 
-  // Every file of the chosen kind. Null means no category is on, which is a
-  // different thing from a category matching nothing.
+  // Every file in the chosen category. Null means no category is on, which is
+  // a different thing from a category matching nothing.
   const matching = useMemo(() => {
-    if (activeKind === null) return null;
+    if (activeRole === null) return null;
 
     const paths = new Set<string>();
     for (const file of files) {
-      if (fileKindOf(file.extension).kind === activeKind) paths.add(file.path);
+      const role = roleCounts.roleByPath.get(file.path);
+      const belongs =
+        activeRole === UNIDENTIFIED_CATEGORY_ID
+          ? role === undefined
+          : role === activeRole;
+      if (belongs) paths.add(file.path);
     }
     return paths;
-  }, [activeKind, files]);
+  }, [activeRole, files, roleCounts]);
 
   const openModule = useCallback((id: string) => {
     // Opening from the map is not a reveal: a request left over from an
@@ -100,9 +113,10 @@ export function Explorer({
       <CategoryRail
         repoName={repoName}
         fileCount={files.length}
-        kinds={kinds}
-        active={activeKind}
-        onSelect={setActiveKind}
+        categories={roleCounts.categories}
+        unidentified={roleCounts.unidentified}
+        active={activeRole}
+        onSelect={setActiveRole}
       />
 
       <section
@@ -137,6 +151,8 @@ export function Explorer({
           framework={framework}
           files={files}
           edges={edges}
+          roles={roles}
+          routes={routes}
           folded={folded}
           selection={selection}
           hover={hover}

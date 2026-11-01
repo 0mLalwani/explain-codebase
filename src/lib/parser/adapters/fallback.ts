@@ -1,11 +1,12 @@
-import type { FrameworkAdapter } from "../types";
+import type { AdapterOutput, FrameworkAdapter } from "../types";
 
 /*
-  The only framework knowledge in this phase: none. It matches anything, so
-  every repository parses and the output always names the framework it was
-  read as. Real adapters are added in a later phase and run before this one.
+  The adapter for a repository no framework claimed. It names no roles and
+  recovers no routes, so every file is Unidentified and the route table is
+  empty — absent rather than approximate.
 */
 export const fallbackAdapter: FrameworkAdapter = {
   id: "none",
   detect: () => true,
+  analyze: (): AdapterOutput => ({ roles: [], routes: [] }),
 };

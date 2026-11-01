@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
@@ -7,6 +8,26 @@ import { AnalysisProgress } from "@/components/progress/analysis-progress";
 import { getAnalysis, getAnalysisGraph } from "@/lib/analyses/detail";
 import { serverNow } from "@/lib/clock";
 import { messageOf } from "@/lib/pipeline/errors";
+
+/*
+  The tab names the project the reader opened, with the app after it. The
+  analysis is read through the same cached call the page uses.
+*/
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  const analysis = await getAnalysis(id);
+
+  return {
+    title:
+      analysis === null
+        ? "explain-codebase"
+        : `${analysis.project.name} | explain-codebase`,
+  };
+}
 
 /*
   One URL for the whole life of an analysis. While it runs, the page is the
@@ -71,6 +92,8 @@ async function Workspace({ params }: { params: Promise<{ id: string }> }) {
         framework={analysis.framework ?? "none"}
         files={graph.files}
         edges={graph.edges}
+        roles={graph.roles}
+        routes={graph.routes}
         coverage={graph.coverage}
       />
     </div>

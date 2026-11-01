@@ -326,12 +326,58 @@ export async function storeParseResult(
     if (error) throw new Error(`Could not store edges: ${error.message}`);
   }
 
+  const roleRows: Database["public"]["Tables"]["file_roles"]["Insert"][] =
+    result.roles.map((assignment) => {
+      const fileId = fileIdByPath.get(assignment.path);
+      if (!fileId) {
+        throw new Error(
+          `Role "${assignment.role}" names ${assignment.path}, which was not stored.`,
+        );
+      }
+
+      return {
+        analysis_id: analysisId,
+        organization_id: organizationId,
+        file_id: fileId,
+        role: assignment.role,
+        source: "adapter",
+      };
+    });
+
+  for (const part of chunk(roleRows, INSERT_CHUNK)) {
+    const { error } = await client.from("file_roles").insert(part);
+    if (error) throw new Error(`Could not store roles: ${error.message}`);
+  }
+
+  const routeRows: Database["public"]["Tables"]["routes"]["Insert"][] =
+    result.routes.map((route) => {
+      const fileId = fileIdByPath.get(route.path);
+      if (!fileId) {
+        throw new Error(
+          `Route ${route.method} ${route.pattern} names ${route.path}, which was not stored.`,
+        );
+      }
+
+      return {
+        analysis_id: analysisId,
+        organization_id: organizationId,
+        file_id: fileId,
+        method: route.method,
+        path: route.pattern,
+      };
+    });
+
+  for (const part of chunk(routeRows, INSERT_CHUNK)) {
+    const { error } = await client.from("routes").insert(part);
+    if (error) throw new Error(`Could not store routes: ${error.message}`);
+  }
+
   const { error } = await client
     .from("analyses")
     .update({
       status: "ready",
       stage: "store",
-      stage_message: `Stored ${result.files.length} files and ${result.edges.length} edges`,
+      stage_message: `Stored ${result.files.length} files, ${result.edges.length} edges and ${result.routes.length} routes`,
       framework: result.repo.framework,
       coverage: coverageJson(result),
       failure_reason: null,

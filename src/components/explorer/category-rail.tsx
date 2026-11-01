@@ -1,35 +1,35 @@
 "use client";
 
-import { KindSwatch } from "@/components/kind-swatch";
-import type { FileKind, FileKindCount } from "@/lib/graph/fileKinds";
+import type { RoleCategoryCount } from "@/lib/graph/roles";
+import { UNIDENTIFIED_CATEGORY_ID, UNIDENTIFIED_LABEL } from "@/lib/roles/taxonomy";
 
 /*
-  The categories are file kinds and nothing else. Picking one dims everything
-  outside it on the map; it never removes a file, because the shape of the whole
-  repository is the thing being read.
+  The categories are the framework's role names, in that framework's fixed
+  reading order: routable surfaces first, then the layers behind them. Picking
+  one dims everything outside it on the map; it never removes a file, because
+  the shape of the whole repository is the thing being read.
 
-  Every file belongs to exactly one kind, so the per-panel matches always add up
-  to the number counted here.
+  Files no adapter named are one Unidentified row, so the rows always add up to
+  the file count without inventing a role for them.
 */
 export type CategoryRailProps = {
   repoName: string;
   fileCount: number;
-  kinds: readonly FileKindCount[];
-  active: FileKind | null;
-  onSelect: (kind: FileKind | null) => void;
+  categories: readonly RoleCategoryCount[];
+  unidentified: number;
+  active: string | null;
+  onSelect: (category: string | null) => void;
 };
 
 function CategoryRow({
   label,
   count,
   active,
-  kind,
   onClick,
 }: {
   label: string;
   count: number;
   active: boolean;
-  kind?: FileKind;
   onClick: () => void;
 }) {
   return (
@@ -43,11 +43,6 @@ function CategoryRow({
           : "border-transparent hover:bg-surface-muted"
       }`}
     >
-      {kind === undefined ? (
-        <span aria-hidden className="size-2 shrink-0" />
-      ) : (
-        <KindSwatch kind={kind} />
-      )}
       <span className="min-w-0 flex-1 truncate text-[11px]">{label}</span>
       <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
         {count}
@@ -59,7 +54,8 @@ function CategoryRow({
 export function CategoryRail({
   repoName,
   fileCount,
-  kinds,
+  categories,
+  unidentified,
   active,
   onSelect,
 }: CategoryRailProps) {
@@ -86,18 +82,33 @@ export function CategoryRail({
             onClick={() => onSelect(null)}
           />
         </li>
-        {kinds.map((row) => (
-          <li key={row.kind}>
+        {categories.map((row) => (
+          <li key={row.id}>
             <CategoryRow
               label={row.label}
               count={row.count}
-              kind={row.kind}
-              active={active === row.kind}
+              active={active === row.id}
               // Clicking the category that is already on puts the map back.
-              onClick={() => onSelect(active === row.kind ? null : row.kind)}
+              onClick={() => onSelect(active === row.id ? null : row.id)}
             />
           </li>
         ))}
+        {unidentified > 0 && (
+          <li>
+            <CategoryRow
+              label={UNIDENTIFIED_LABEL}
+              count={unidentified}
+              active={active === UNIDENTIFIED_CATEGORY_ID}
+              onClick={() =>
+                onSelect(
+                  active === UNIDENTIFIED_CATEGORY_ID
+                    ? null
+                    : UNIDENTIFIED_CATEGORY_ID,
+                )
+              }
+            />
+          </li>
+        )}
       </ul>
     </aside>
   );
