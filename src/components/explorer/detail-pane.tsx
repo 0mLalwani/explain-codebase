@@ -1,11 +1,23 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 
 import { KindSwatch } from "@/components/kind-swatch";
 import { describeFile, summariseRepository } from "@/lib/graph/details";
 import { countByFileKind, fileKindOf } from "@/lib/graph/fileKinds";
 import type { FoldResult, SourceFile } from "@/lib/graph/fold";
+import {
+  INSIGHT_SENTENCES,
+  findInsights,
+  type Loop,
+} from "@/lib/graph/insights";
+import { reachedWithoutImport } from "@/lib/graph/reached";
+import {
+  WALK_DEPTH,
+  walkEdges,
+  type WalkDirection,
+  type WalkResult,
+} from "@/lib/graph/walk";
 import type { ParsedEdge } from "@/lib/parser/types";
 
 import type { PaneTab, Selection } from "./types";
@@ -24,10 +36,36 @@ export type DetailPaneProps = {
   onHover: (target: Selection | null) => void;
 };
 
+type RowHandlers = Pick<
+  DetailPaneProps,
+  "folded" | "hover" | "onSelectFile" | "onHover"
+>;
+
 const TABS: readonly { id: PaneTab; label: string }[] = [
   { id: "structure", label: "Structure" },
   { id: "explanation", label: "Explanation" },
 ];
+
+/*
+  The two walks are the same arithmetic pointed in opposite directions, so the
+  labels for them live together. A change to one file reaches the files that
+  import it; what it needs is the files it imports.
+*/
+const WALKS: Record<
+  WalkDirection,
+  { label: string; sentence: string; empty: string }
+> = {
+  in: {
+    label: "Blast radius",
+    sentence: "Files that import this one, directly or one step further out.",
+    empty: `Nothing imports this file within ${WALK_DEPTH} levels.`,
+  },
+  out: {
+    label: "Dependency chain",
+    sentence: "Files this one imports, directly or one step further out.",
+    empty: `This file imports nothing within ${WALK_DEPTH} levels.`,
+  },
+};
 
 /*
   A path row is the pane's only navigation: click it to select the file on the
@@ -83,6 +121,22 @@ function PathRow({
   );
 }
 
+function PathRows({ paths, ...handlers }: RowHandlers & { paths: readonly string[] }) {
+  return (
+    <ul>
+      {paths.map((path) => (
+        <PathRow
+          key={path}
+          path={path}
+          highlighted={highlights(handlers.hover, handlers.folded, path)}
+          onSelectFile={handlers.onSelectFile}
+          onHover={handlers.onHover}
+        />
+      ))}
+    </ul>
+  );
+}
+
 function Section({
   title,
   count,
@@ -111,6 +165,64 @@ function EmptyLine({ children }: { children: ReactNode }) {
   );
 }
 
+function WalkButton({
+  direction,
+  active,
+  onChoose,
+}: {
+  direction: WalkDirection;
+  active: WalkDirection | null;
+  onChoose: (direction: WalkDirection) => void;
+}) {
+  const selected = active === direction;
+
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={() => onChoose(direction)}
+      className={`border px-1.5 py-0.5 font-mono text-[10px] ${
+        selected
+          ? "border-accent bg-accent/10"
+          : "border-border text-muted-foreground hover:border-accent/60 hover:text-foreground"
+      }`}
+    >
+      {WALKS[direction].label}
+    </button>
+  );
+}
+
+function WalkSection({
+  walk,
+  handlers,
+}: {
+  walk: WalkResult;
+  handlers: RowHandlers;
+}) {
+  const wording = WALKS[walk.direction];
+
+  return (
+    <Section title={wording.label} count={walk.total}>
+      <p className="px-3 pb-1 text-[10px] leading-snug text-muted-foreground">
+        {wording.sentence}
+      </p>
+      {walk.total === 0 ? (
+        <EmptyLine>{wording.empty}</EmptyLine>
+      ) : (
+        walk.levels.map((level) => (
+          <div key={level.depth}>
+            <h4 className="flex items-baseline justify-between px-3 pb-0.5 pt-1 font-mono text-[10px] text-muted-foreground">
+              <span>{level.depth === 1 ? "direct" : `level ${level.depth}`}</span>
+              <span className="tabular-nums">{level.paths.length}</span>
+            </h4>
+            <PathRows paths={level.paths} {...handlers} />
+          </div>
+        ))
+      )}
+    </Section>
+  );
+}
+
 function RepositoryStructure({
   repoName,
   framework,
@@ -120,6 +232,8 @@ function RepositoryStructure({
   hover,
   onSelectFile,
   onHover,
+  insightsOpen,
+  onToggleInsights,
 }: Pick<
   DetailPaneProps,
   | "repoName"
@@ -130,7 +244,10 @@ function RepositoryStructure({
   | "hover"
   | "onSelectFile"
   | "onHover"
->) {
+> & {
+  insightsOpen: boolean;
+  onToggleInsights: () => void;
+}) {
   const summary = useMemo(
     () => summariseRepository(files, edges),
     [files, edges],
@@ -139,6 +256,8 @@ function RepositoryStructure({
   // No framework adapter exists yet, so no file has a role. Stating the count
   // is honest; pretending zero were unidentified would not be.
   const unidentified = files.length;
+
+  const handlers: RowHandlers = { folded, hover, onSelectFile, onHover };
 
   return (
     <div>
@@ -196,24 +315,225 @@ function RepositoryStructure({
         )}
       </Section>
 
-      <Section title="Nothing imports" count={summary.unimported.length}>
-        {summary.unimported.length === 0 ? (
-          <EmptyLine>Every file is imported by something.</EmptyLine>
-        ) : (
-          <ul>
-            {summary.unimported.map((file) => (
-              <PathRow
-                key={file.path}
-                path={file.path}
-                highlighted={highlights(hover, folded, file.path)}
-                onSelectFile={onSelectFile}
-                onHover={onHover}
-              />
-            ))}
-          </ul>
-        )}
-      </Section>
+      <InsightsPanel
+        files={files}
+        edges={edges}
+        handlers={handlers}
+        open={insightsOpen}
+        onToggle={onToggleInsights}
+      />
     </div>
+  );
+}
+
+function InsightBlock({
+  title,
+  count,
+  sentence,
+  children,
+}: {
+  title: string;
+  count: number;
+  sentence: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="border-t border-border pt-2">
+      <h4 className="flex items-baseline justify-between px-3 text-[10px] font-semibold text-muted-foreground">
+        <span>{title}</span>
+        <span className="font-mono tabular-nums">{count}</span>
+      </h4>
+      <p className="px-3 pb-1 pt-0.5 text-[10px] leading-snug text-muted-foreground">
+        {sentence}
+      </p>
+      {children}
+    </div>
+  );
+}
+
+/*
+  A loop is printed as one cycle through it rather than as its whole membership:
+  a real repository has loops of hundreds of files, and a list of hundreds of
+  paths is not something anyone can walk. Every step printed here is an edge the
+  parser resolved, and clicking a step opens that file.
+*/
+function LoopRow({
+  loop,
+  handlers,
+}: {
+  loop: Loop;
+  handlers: RowHandlers;
+}) {
+  const members = new Set(loop.cycle.slice(0, -1));
+
+  return (
+    <li className="px-3 py-1">
+      <div className="flex items-baseline justify-between gap-2 font-mono text-[10px] text-muted-foreground">
+        <span>{loop.size} files in the loop</span>
+        <span>cycle of {loop.cycle.length - 1}</span>
+      </div>
+      <p className="break-all font-mono text-[10px] leading-relaxed">
+        {loop.cycle.map((path, index) => (
+          <Fragment key={`${path}-${index}`}>
+            {index > 0 && <span className="text-muted-foreground"> → </span>}
+            <button
+              type="button"
+              title={path}
+              onClick={() => handlers.onSelectFile(path)}
+              onMouseEnter={() => handlers.onHover({ kind: "file", path })}
+              onMouseLeave={() => handlers.onHover(null)}
+              className="hover:text-accent hover:underline"
+            >
+              {path}
+            </button>
+          </Fragment>
+        ))}
+      </p>
+      {loop.size > members.size && (
+        <p className="font-mono text-[10px] text-muted-foreground">
+          +{loop.size - members.size} more files in the same loop
+        </p>
+      )}
+    </li>
+  );
+}
+
+function InsightsPanel({
+  files,
+  edges,
+  handlers,
+  open,
+  onToggle,
+}: {
+  files: readonly SourceFile[];
+  edges: readonly ParsedEdge[];
+  handlers: RowHandlers;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  // Nothing is computed until the panel is opened: it is a place to go, not
+  // something the pane does while it renders.
+  const insights = useMemo(
+    () => (open ? findInsights(files, edges, reachedWithoutImport(files)) : null),
+    [open, files, edges],
+  );
+
+  return (
+    <section className="border-t border-border">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="flex w-full items-baseline justify-between px-3 py-2 hover:bg-surface-muted"
+      >
+        <span className="text-[10px] font-semibold text-muted-foreground">
+          Insights
+        </span>
+        <span className="font-mono text-[10px] text-muted-foreground">
+          {open ? "hide" : "show"}
+        </span>
+      </button>
+
+      {insights !== null && (
+        <div className="pb-2">
+          <InsightBlock
+            title="Nothing imports"
+            count={insights.nothingImports.paths.length}
+            sentence={INSIGHT_SENTENCES.nothingImports}
+          >
+            {insights.nothingImports.paths.length === 0 ? (
+              <EmptyLine>Every file is imported by something.</EmptyLine>
+            ) : (
+              <PathRows paths={insights.nothingImports.paths} {...handlers} />
+            )}
+            {insights.nothingImports.reached > 0 && (
+              <EmptyLine>
+                {insights.nothingImports.reached} files nothing imports are
+                reached by the framework or toolchain instead — pages, routes,
+                layouts, middleware, config, tests and scripts — so they are
+                counted here, not listed as unused.
+              </EmptyLine>
+            )}
+          </InsightBlock>
+
+          <InsightBlock
+            title="Import loops"
+            count={insights.loops.length}
+            sentence={INSIGHT_SENTENCES.loops}
+          >
+            {insights.loops.length === 0 ? (
+              <EmptyLine>No file reaches itself through imports.</EmptyLine>
+            ) : (
+              <ul>
+                {insights.loops.map((loop) => (
+                  <LoopRow
+                    key={`${loop.size}:${loop.cycle[0]}`}
+                    loop={loop}
+                    handlers={handlers}
+                  />
+                ))}
+              </ul>
+            )}
+          </InsightBlock>
+
+          <InsightBlock
+            title="Imported widely"
+            count={insights.widelyImported.length}
+            sentence={INSIGHT_SENTENCES.widelyImported}
+          >
+            {insights.widelyImported.length === 0 ? (
+              <EmptyLine>
+                No file is imported that many times.
+              </EmptyLine>
+            ) : (
+              <ul>
+                {insights.widelyImported.map((file) => (
+                  <PathRow
+                    key={file.path}
+                    path={file.path}
+                    count={file.fanIn}
+                    highlighted={highlights(
+                      handlers.hover,
+                      handlers.folded,
+                      file.path,
+                    )}
+                    onSelectFile={handlers.onSelectFile}
+                    onHover={handlers.onHover}
+                  />
+                ))}
+              </ul>
+            )}
+          </InsightBlock>
+
+          <InsightBlock
+            title="Long files"
+            count={insights.longFiles.length}
+            sentence={INSIGHT_SENTENCES.longFiles}
+          >
+            {insights.longFiles.length === 0 ? (
+              <EmptyLine>No file is that long.</EmptyLine>
+            ) : (
+              <ul>
+                {insights.longFiles.map((file) => (
+                  <PathRow
+                    key={file.path}
+                    path={file.path}
+                    count={file.lines}
+                    highlighted={highlights(
+                      handlers.hover,
+                      handlers.folded,
+                      file.path,
+                    )}
+                    onSelectFile={handlers.onSelectFile}
+                    onHover={handlers.onHover}
+                  />
+                ))}
+              </ul>
+            )}
+          </InsightBlock>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -240,6 +560,27 @@ function FileStructure({
   );
   const kind = fileKindOf(detail.file.extension);
 
+  /*
+    Which walk is showing belongs to this pane, not to the map: it is a reading
+    aid, and selecting another file elsewhere should not open one. Keeping the
+    request's own path means a stale one can never describe the wrong file.
+  */
+  const [request, setRequest] = useState<{
+    path: string;
+    direction: WalkDirection;
+  } | null>(null);
+  const direction = request?.path === path ? request.direction : null;
+
+  const walk = useMemo(
+    () =>
+      direction === null
+        ? null
+        : walkEdges({ edges, from: path, direction }),
+    [edges, path, direction],
+  );
+
+  const handlers: RowHandlers = { folded, hover, onSelectFile, onHover };
+
   return (
     <div>
       <header className="px-3 py-2">
@@ -256,21 +597,34 @@ function FileStructure({
         </p>
       </header>
 
+      <div className="flex gap-1 px-3 pb-2">
+        <WalkButton
+          direction="in"
+          active={direction}
+          onChoose={(chosen) =>
+            setRequest(
+              direction === chosen ? null : { path, direction: chosen },
+            )
+          }
+        />
+        <WalkButton
+          direction="out"
+          active={direction}
+          onChoose={(chosen) =>
+            setRequest(
+              direction === chosen ? null : { path, direction: chosen },
+            )
+          }
+        />
+      </div>
+
+      {walk !== null && <WalkSection walk={walk} handlers={handlers} />}
+
       <Section title="Depends on" count={detail.imports.length}>
         {detail.imports.length === 0 ? (
           <EmptyLine>This file imports nothing.</EmptyLine>
         ) : (
-          <ul>
-            {detail.imports.map((imported) => (
-              <PathRow
-                key={imported}
-                path={imported}
-                highlighted={highlights(hover, folded, imported)}
-                onSelectFile={onSelectFile}
-                onHover={onHover}
-              />
-            ))}
-          </ul>
+          <PathRows paths={detail.imports} {...handlers} />
         )}
       </Section>
 
@@ -278,17 +632,7 @@ function FileStructure({
         {detail.importers.length === 0 ? (
           <EmptyLine>Nothing imports this file.</EmptyLine>
         ) : (
-          <ul>
-            {detail.importers.map((importer) => (
-              <PathRow
-                key={importer}
-                path={importer}
-                highlighted={highlights(hover, folded, importer)}
-                onSelectFile={onSelectFile}
-                onHover={onHover}
-              />
-            ))}
-          </ul>
+          <PathRows paths={detail.importers} {...handlers} />
         )}
       </Section>
     </div>
@@ -351,6 +695,10 @@ function ExplanationEmpty() {
 export function DetailPane(props: DetailPaneProps) {
   const { selection, tab, onTabChange } = props;
 
+  // Opened by a click and left open, so coming back to the map does not fold
+  // the panel the reader just opened.
+  const [insightsOpen, setInsightsOpen] = useState(false);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div
@@ -380,7 +728,11 @@ export function DetailPane(props: DetailPaneProps) {
         {tab === "explanation" ? (
           <ExplanationEmpty />
         ) : selection === null ? (
-          <RepositoryStructure {...props} />
+          <RepositoryStructure
+            {...props}
+            insightsOpen={insightsOpen}
+            onToggleInsights={() => setInsightsOpen((open) => !open)}
+          />
         ) : selection.kind === "module" ? (
           <FolderStructure folded={props.folded} id={selection.id} />
         ) : (

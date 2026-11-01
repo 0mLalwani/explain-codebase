@@ -43,6 +43,8 @@ export type PreviewCanvasProps = {
   hover: Selection | null;
   openModules: readonly string[];
   reveal: RevealRequest | null;
+  /** Files in the rail's chosen category. Null means no category is on. */
+  matching: ReadonlySet<string> | null;
   onSelect: (selection: Selection | null) => void;
   onHover: (target: Selection | null) => void;
   onOpenModule: (id: string) => void;
@@ -66,6 +68,7 @@ function Canvas({
   hover,
   openModules,
   reveal,
+  matching,
   onSelect,
   onHover,
   onOpenModule,
@@ -107,6 +110,23 @@ function Canvas({
 
     return rows;
   }, [folded]);
+
+  // How many of each module's files are in the chosen category. Null when no
+  // category is on, which is not the same as a category matching nothing.
+  const moduleMatches = useMemo(() => {
+    if (matching === null) return null;
+
+    const counts = new Map<string, number>();
+    for (const entry of folded.modules) {
+      let count = 0;
+      for (const file of entry.files) {
+        if (matching.has(file.path)) count += 1;
+      }
+      counts.set(entry.id, count);
+    }
+
+    return counts;
+  }, [folded, matching]);
 
   // Until a panel has reported its scroll window, the top of its list is the
   // honest assumption. Panels report on every scroll from then on.
@@ -312,7 +332,14 @@ function Canvas({
             ? edge.from === selection.id
             : edge.fromFile === selection.path
           : false;
-        const dimmed = selection !== null && !incoming && !outgoing;
+        // A line whose ends include a module the category never reaches is
+        // outside the category too, so it fades with the node it touches.
+        const outsideCategory =
+          moduleMatches !== null &&
+          ((moduleMatches.get(edge.from) ?? 0) === 0 ||
+            (moduleMatches.get(edge.to) ?? 0) === 0);
+        const dimmed =
+          outsideCategory || (selection !== null && !incoming && !outgoing);
         const stroke = dimmed
           ? EDGE_GREY
           : incoming
@@ -346,7 +373,7 @@ function Canvas({
           },
         };
       }),
-    [derivedEdges, selection],
+    [derivedEdges, selection, moduleMatches],
   );
 
   const flowNodes = useMemo<ModuleFlowNode[]>(
@@ -354,6 +381,8 @@ function Canvas({
       folded.modules.map((entry) => {
         const size = sizes.get(entry.id) ?? { width: 0, height: 0 };
         const rows = filesByModule.get(entry.id) ?? [];
+        const matchedCount =
+          moduleMatches === null ? null : (moduleMatches.get(entry.id) ?? 0);
 
         return {
           id: entry.id,
@@ -371,8 +400,12 @@ function Canvas({
             files: rows,
             selected: selection?.kind === "module" && selection.id === entry.id,
             hovered: hoveredModuleId === entry.id,
-            dimmed: focus ? !focus.keptModules.has(entry.id) : false,
+            dimmed:
+              (focus ? !focus.keptModules.has(entry.id) : false) ||
+              matchedCount === 0,
             highlightedFiles: focus ? focus.keptFiles : null,
+            matchedFiles: matching,
+            matchedCount,
             selectedFile:
               selection?.kind === "file" ? selection.path : null,
             hoveredFile:
@@ -398,6 +431,8 @@ function Canvas({
       hoveredFilePath,
       reveal,
       focus,
+      moduleMatches,
+      matching,
       handleCloseModule,
       handleSelectFile,
       handleVisibleFilesChange,

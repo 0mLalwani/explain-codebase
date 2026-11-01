@@ -3,9 +3,11 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { PreviewCanvas } from "@/components/canvas/preview-canvas";
+import { countByFileKind, fileKindOf, type FileKind } from "@/lib/graph/fileKinds";
 import { foldModules, type SourceFile } from "@/lib/graph/fold";
 import type { ParsedEdge } from "@/lib/parser/types";
 
+import { CategoryRail } from "./category-rail";
 import { DetailPane } from "./detail-pane";
 import type { PaneTab, RevealRequest, Selection } from "./types";
 
@@ -17,8 +19,8 @@ export type PreviewExplorerProps = {
 };
 
 /*
-  The map and the pane are one selection with two views of it, so the state
-  lives here rather than in either child. Every answer below is arithmetic over
+  The rail, the map and the pane are three views of one selection, so the state
+  lives here rather than in any child. Every answer below is arithmetic over
   data already in the browser; nothing here fetches.
 */
 export function PreviewExplorer({
@@ -35,8 +37,22 @@ export function PreviewExplorer({
   const [tab, setTab] = useState<PaneTab>("structure");
   const [reveal, setReveal] = useState<RevealRequest | null>(null);
   const revealNonce = useRef(0);
+  const [activeKind, setActiveKind] = useState<FileKind | null>(null);
 
   const folded = useMemo(() => foldModules(files, edges), [files, edges]);
+  const kinds = useMemo(() => countByFileKind(files), [files]);
+
+  // Every file of the chosen kind. Null means no category is on, which is a
+  // different thing from a category matching nothing.
+  const matching = useMemo(() => {
+    if (activeKind === null) return null;
+
+    const paths = new Set<string>();
+    for (const file of files) {
+      if (fileKindOf(file.extension).kind === activeKind) paths.add(file.path);
+    }
+    return paths;
+  }, [activeKind, files]);
 
   const openModule = useCallback((id: string) => {
     // Opening from the map is not a reveal: a request left over from an
@@ -77,7 +93,15 @@ export function PreviewExplorer({
   );
 
   return (
-    <>
+    <div className="grid min-h-0 flex-1 grid-cols-[11rem_minmax(0,1fr)_18rem] grid-rows-[minmax(0,1fr)] overflow-hidden">
+      <CategoryRail
+        repoName={repoName}
+        fileCount={files.length}
+        kinds={kinds}
+        active={activeKind}
+        onSelect={setActiveKind}
+      />
+
       <section aria-label="Dependency map" className="min-h-0 min-w-0">
         <PreviewCanvas
           repoName={repoName}
@@ -87,6 +111,7 @@ export function PreviewExplorer({
           hover={hover}
           openModules={openModules}
           reveal={reveal}
+          matching={matching}
           onSelect={setSelection}
           onHover={setHover}
           onOpenModule={openModule}
@@ -112,6 +137,6 @@ export function PreviewExplorer({
           onHover={setHover}
         />
       </aside>
-    </>
+    </div>
   );
 }
