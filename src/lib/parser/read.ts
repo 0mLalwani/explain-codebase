@@ -139,6 +139,20 @@ function parseRoute(
   };
 }
 
+/*
+  The counts for an edge kind that produced nothing. Used for stored coverage
+  written before that kind existed: a missing kind means the parser could not
+  produce it then, so it reads as zero. A key that is present is still checked
+  field by field.
+*/
+const NO_OUTCOMES: KindOutcomes = {
+  found: 0,
+  internal: 0,
+  external: 0,
+  excluded: 0,
+  unresolved: 0,
+};
+
 function parseKindOutcomes(value: unknown, where: string): KindOutcomes {
   const outcomes = object(value, where);
 
@@ -191,6 +205,24 @@ function parseOutcomes(
       outcomes["dynamic-import"],
       `${where}.dynamic-import`,
     ),
+    require: parseKindOutcomes(
+      outcomes.require ?? NO_OUTCOMES,
+      `${where}.require`,
+    ),
+  };
+}
+
+function parseNonLiteral(
+  value: unknown,
+  where: string,
+): { count: number; examples: string[] } {
+  const nonLiteral = object(value, where);
+
+  return {
+    count: count(nonLiteral.count, `${where}.count`),
+    examples: array(nonLiteral.examples, `${where}.examples`).map(
+      (item, index) => text(item, `${where}.examples[${index}]`),
+    ),
   };
 }
 
@@ -235,26 +267,20 @@ function parseCoverage(
     };
   });
 
-  const dynamic = object(
-    coverage.nonLiteralDynamicImports,
-    `${where}.nonLiteralDynamicImports`,
-  );
-
   return {
     filesFound,
     filesParsed,
     skipped,
     ignoredDirectories,
     outcomes: parseOutcomes(coverage.outcomes, `${where}.outcomes`),
-    nonLiteralDynamicImports: {
-      count: count(dynamic.count, `${where}.nonLiteralDynamicImports.count`),
-      examples: array(
-        dynamic.examples,
-        `${where}.nonLiteralDynamicImports.examples`,
-      ).map((item, index) =>
-        text(item, `${where}.nonLiteralDynamicImports.examples[${index}]`),
-      ),
-    },
+    nonLiteralDynamicImports: parseNonLiteral(
+      coverage.nonLiteralDynamicImports,
+      `${where}.nonLiteralDynamicImports`,
+    ),
+    nonLiteralRequires: parseNonLiteral(
+      coverage.nonLiteralRequires ?? { count: 0, examples: [] },
+      `${where}.nonLiteralRequires`,
+    ),
     failures: array(coverage.failures, `${where}.failures`).map(
       (item, index) => parseFailure(item, `${where}.failures[${index}]`),
     ),

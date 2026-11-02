@@ -54,7 +54,7 @@ function hasNestMarker(file: FileSummary): boolean {
   return role === "controller" || role === "module";
 }
 
-function detectsNest(files: readonly FileSummary[]): boolean {
+function detectsNest({ files }: AdapterInput): boolean {
   return files.some(
     (file) => isRepositoryScope(file.path) && hasNestMarker(file),
   );

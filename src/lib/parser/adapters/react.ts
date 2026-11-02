@@ -1,4 +1,4 @@
-import type { AdapterInput, AdapterOutput, FileSummary, FrameworkAdapter } from "../types";
+import type { AdapterInput, AdapterOutput, FrameworkAdapter } from "../types";
 import { conventionalRoles, isRepositoryScope } from "./conventions";
 
 /*
@@ -7,7 +7,7 @@ import { conventionalRoles, isRepositoryScope } from "./conventions";
   React repository here; JSX inside a nested package is not proof about the
   repository as a whole.
 */
-function detectsReact(files: readonly FileSummary[]): boolean {
+function detectsReact({ files }: AdapterInput): boolean {
   return files.some((file) => {
     if (!isRepositoryScope(file.path)) return false;
     const extension = file.extension.toLowerCase();

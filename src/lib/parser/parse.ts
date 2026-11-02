@@ -9,6 +9,7 @@ import { toRepositoryPath } from "./paths";
 import { createModuleResolver } from "./resolve";
 import { readSourceText, walkRepository } from "./walk";
 import type {
+  AdapterInput,
   AdapterOutput,
   CoverageOutcome,
   EdgeKind,
@@ -39,6 +40,7 @@ type ScannedFile = {
   sourceFile: SourceFile;
   imports: RawImport[];
   nonLiteralDynamicImports: Array<{ line: number; text: string }>;
+  nonLiteralRequires: Array<{ line: number; text: string }>;
 };
 
 function emptyOutcomes(): KindOutcomes {
@@ -201,6 +203,7 @@ export function parseRepository(
       absolutePath: candidate.absolutePath,
       imports: scan.imports,
       nonLiteralDynamicImports: scan.nonLiteralDynamicImports,
+      nonLiteralRequires: scan.nonLiteralRequires,
       sourceFile,
       file: {
         path: candidate.path,
@@ -225,10 +228,13 @@ export function parseRepository(
     import: emptyOutcomes(),
     "re-export": emptyOutcomes(),
     "dynamic-import": emptyOutcomes(),
+    require: emptyOutcomes(),
   } satisfies Record<EdgeKind, KindOutcomes>;
 
   const nonLiteralExamples: string[] = [];
+  const nonLiteralRequireExamples: string[] = [];
   let nonLiteralCount = 0;
+  let nonLiteralRequireCount = 0;
   let failuresOmitted = 0;
 
   const recordFailure = (failure: ImportFailure): void => {
@@ -236,15 +242,36 @@ export function parseRepository(
     else failuresOmitted += 1;
   };
 
-  for (const entry of scanned) {
-    for (const nonLiteral of entry.nonLiteralDynamicImports) {
-      nonLiteralCount += 1;
-      if (nonLiteralExamples.length < MAX_NON_LITERAL_EXAMPLES) {
-        nonLiteralExamples.push(
-          `${entry.file.path}:${nonLiteral.line} ${truncate(nonLiteral.text, 120)}`,
+  const countNonLiteral = (
+    entries: readonly { line: number; text: string }[],
+    examples: string[],
+    path: string,
+  ): number => {
+    let total = 0;
+
+    for (const nonLiteral of entries) {
+      total += 1;
+      if (examples.length < MAX_NON_LITERAL_EXAMPLES) {
+        examples.push(
+          `${path}:${nonLiteral.line} ${truncate(nonLiteral.text, 120)}`,
         );
       }
     }
+
+    return total;
+  };
+
+  for (const entry of scanned) {
+    nonLiteralCount += countNonLiteral(
+      entry.nonLiteralDynamicImports,
+      nonLiteralExamples,
+      entry.file.path,
+    );
+    nonLiteralRequireCount += countNonLiteral(
+      entry.nonLiteralRequires,
+      nonLiteralRequireExamples,
+      entry.file.path,
+    );
 
     for (const rawImport of entry.imports) {
       const counts = outcomes[rawImport.kind];
@@ -356,26 +383,28 @@ export function parseRepository(
     }),
   );
 
-  const adapter =
-    [...(options.adapters ?? ADAPTERS), fallbackAdapter].find((candidate) =>
-      candidate.detect(summaries),
-    ) ?? fallbackAdapter;
-
   const sourceByPath = new Map(
     scanned.map((entry) => [entry.file.path, entry.sourceFile]),
   );
 
-  const output = checkedOutput(
-    adapter.analyze({
-      files: summaries,
-      sources: summaries.map((file) => {
-        const sourceFile = sourceByPath.get(file.path);
-        if (sourceFile === undefined) {
-          throw new Error(`No parsed source was kept for ${file.path}.`);
-        }
-        return { file, sourceFile };
-      }),
+  const adapterInput: AdapterInput = {
+    files: summaries,
+    sources: summaries.map((file) => {
+      const sourceFile = sourceByPath.get(file.path);
+      if (sourceFile === undefined) {
+        throw new Error(`No parsed source was kept for ${file.path}.`);
+      }
+      return { file, sourceFile };
     }),
+  };
+
+  const adapter =
+    [...(options.adapters ?? ADAPTERS), fallbackAdapter].find((candidate) =>
+      candidate.detect(adapterInput),
+    ) ?? fallbackAdapter;
+
+  const output = checkedOutput(
+    adapter.analyze(adapterInput),
     adapter.id,
     parsedPaths,
   );
@@ -399,6 +428,10 @@ export function parseRepository(
       nonLiteralDynamicImports: {
         count: nonLiteralCount,
         examples: nonLiteralExamples,
+      },
+      nonLiteralRequires: {
+        count: nonLiteralRequireCount,
+        examples: nonLiteralRequireExamples,
       },
       failures,
       failuresOmitted,
