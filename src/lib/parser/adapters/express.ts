@@ -63,15 +63,24 @@ const SUFFIX_ROLES: readonly { suffix: string; role: ExpressRole }[] = [
 
 /*
   The dependency itself is the evidence: a file that imports or requires
-  "express" is the repository saying what it is. Files are only scanned when
-  their text mentions the word at all, so a repository that has nothing to do
-  with Express costs one string search per file.
+  "express" is the repository saying what it is. A type-only import is a shape
+  the code compiles against, not something it runs on, so it is not evidence.
+  Files are only scanned when their text mentions the word at all, so a
+  repository that has nothing to do with Express costs one string search.
 */
 function namesExpress(sourceFile: SourceFile): boolean {
   if (!sourceFile.getFullText().includes("express")) return false;
 
+  const runtimeImport = sourceFile.getImportDeclarations().some(
+    (declaration) =>
+      !declaration.isTypeOnly() &&
+      declaration.getModuleSpecifierValue() === "express",
+  );
+  if (runtimeImport) return true;
+
+  // A require() call, or `import x = require()`, is a call: always runtime.
   return scanImports(sourceFile).imports.some(
-    (entry) => entry.specifier === "express",
+    (entry) => entry.specifier === "express" && entry.kind === "require",
   );
 }
 
@@ -97,12 +106,21 @@ function layerFolder(file: FileSummary): string | undefined {
   return segments[0] === "src" ? segments[1] : segments[0];
 }
 
+/* A test is a test wherever it sits, so its suffix outranks its folder. */
+function isTestFile(base: string): boolean {
+  return SUFFIX_ROLES.some(
+    (entry) => entry.role === "test" && base.endsWith(entry.suffix),
+  );
+}
+
 function roleOf(file: FileSummary): ExpressRole | null {
+  const base = baseName(file);
+  if (isTestFile(base)) return "test";
+
   const layer = layerFolder(file);
   const folderRole = layer === undefined ? undefined : FOLDER_ROLES.get(layer);
   if (folderRole !== undefined) return folderRole;
 
-  const base = baseName(file);
   for (const entry of SUFFIX_ROLES) {
     if (base.endsWith(entry.suffix)) return entry.role;
   }

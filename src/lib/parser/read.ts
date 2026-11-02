@@ -206,7 +206,7 @@ function parseOutcomes(
       `${where}.dynamic-import`,
     ),
     require: parseKindOutcomes(
-      outcomes.require ?? NO_OUTCOMES,
+      outcomes.require === undefined ? NO_OUTCOMES : outcomes.require,
       `${where}.require`,
     ),
   };
@@ -278,7 +278,9 @@ function parseCoverage(
       `${where}.nonLiteralDynamicImports`,
     ),
     nonLiteralRequires: parseNonLiteral(
-      coverage.nonLiteralRequires ?? { count: 0, examples: [] },
+      coverage.nonLiteralRequires === undefined
+        ? { count: 0, examples: [] }
+        : coverage.nonLiteralRequires,
       `${where}.nonLiteralRequires`,
     ),
     failures: array(coverage.failures, `${where}.failures`).map(
