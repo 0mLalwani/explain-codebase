@@ -6,8 +6,19 @@ import {
   stringifyParseResult,
   writeParseResult,
 } from "../src/lib/parser/read";
-import type { KindOutcomes, ParseResult } from "../src/lib/parser/types";
+import type {
+  EdgeKind,
+  KindOutcomes,
+  ParseResult,
+} from "../src/lib/parser/types";
 import { EDGE_KINDS } from "../src/lib/parser/types";
+
+const KIND_LABELS: Record<EdgeKind, string> = {
+  import: "imports",
+  "re-export": "re-exports",
+  "dynamic-import": "dynamic",
+  require: "requires",
+};
 
 const USAGE = `Usage: npm run parse -- <directory> [--out <file>] [--verify]
 
@@ -151,13 +162,7 @@ function printResult(result: ParseResult): void {
 
   for (const kind of EDGE_KINDS) {
     const outcomes = coverage.outcomes[kind];
-    const label =
-      kind === "import"
-        ? "imports"
-        : kind === "re-export"
-          ? "re-exports"
-          : "dynamic";
-    row(label, `found ${outcomes.found}  ${tally(outcomes)}`);
+    row(KIND_LABELS[kind], `found ${outcomes.found}  ${tally(outcomes)}`);
   }
 
   row(
@@ -165,6 +170,14 @@ function printResult(result: ParseResult): void {
     `${coverage.nonLiteralDynamicImports.count} dynamic import(s) without a literal string`,
   );
   for (const example of coverage.nonLiteralDynamicImports.examples.slice(0, 3)) {
+    console.log(`  ${example}`);
+  }
+
+  row(
+    "non-literal",
+    `${coverage.nonLiteralRequires.count} require() call(s) without a literal string`,
+  );
+  for (const example of coverage.nonLiteralRequires.examples.slice(0, 3)) {
     console.log(`  ${example}`);
   }
 

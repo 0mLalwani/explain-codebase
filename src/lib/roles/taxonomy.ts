@@ -32,6 +32,15 @@ const TAXONOMY: Record<string, readonly RoleCategory[]> = {
     { id: "module", label: "Modules" },
     { id: "entity", label: "Entities" },
   ],
+  express: [
+    { id: "route", label: "Routes" },
+    { id: "controller", label: "Controllers" },
+    { id: "service", label: "Services" },
+    { id: "model", label: "Models" },
+    { id: "middleware", label: "Middleware" },
+    { id: "config", label: "Config" },
+    { id: "test", label: "Tests" },
+  ],
   react: [
     { id: "component", label: "Components" },
     { id: "hook", label: "Hooks" },
@@ -41,6 +50,7 @@ const TAXONOMY: Record<string, readonly RoleCategory[]> = {
 const FRAMEWORK_LABELS: Record<string, string> = {
   nextjs: "Next.js",
   nestjs: "NestJS",
+  express: "Express",
   react: "React",
   none: "none detected",
 };

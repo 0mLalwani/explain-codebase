@@ -139,6 +139,7 @@ function edgeKindOf(value: string): EdgeKind {
     case "import":
     case "re-export":
     case "dynamic-import":
+    case "require":
       return value;
     default:
       throw new Error(`The database holds an unknown edge kind: "${value}".`);

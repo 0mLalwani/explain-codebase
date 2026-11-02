@@ -60,7 +60,7 @@ function isSourceFile(file: FileSummary): boolean {
   return SCRIPT_EXTENSIONS.has(file.extension.toLowerCase());
 }
 
-function detectsNext(files: readonly FileSummary[]): boolean {
+function detectsNext({ files }: AdapterInput): boolean {
   if (
     files.some(
       (file) =>

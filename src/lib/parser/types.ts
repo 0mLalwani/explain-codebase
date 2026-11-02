@@ -6,7 +6,12 @@ import type { SourceFile } from "ts-morph";
   place the output is described.
 */
 
-export const EDGE_KINDS = ["import", "re-export", "dynamic-import"] as const;
+export const EDGE_KINDS = [
+  "import",
+  "re-export",
+  "dynamic-import",
+  "require",
+] as const;
 
 export type EdgeKind = (typeof EDGE_KINDS)[number];
 
@@ -107,6 +112,11 @@ export type Coverage = {
     count: number;
     examples: string[];
   };
+  /** require() calls whose argument isn't a literal string: no edge, counted. */
+  nonLiteralRequires: {
+    count: number;
+    examples: string[];
+  };
   /** Examples of excluded and unresolved imports, capped. */
   failures: ImportFailure[];
   failuresOmitted: number;
@@ -147,8 +157,12 @@ export type AdapterOutput = {
 
 export type FrameworkAdapter = {
   id: string;
-  /** First adapter to return true wins; the fallback always returns true. */
-  detect: (files: readonly FileSummary[]) => boolean;
+  /**
+   * First adapter to return true wins; the fallback always returns true.
+   * Detection sees the parsed syntax too, because a dependency named in a file
+   * is better evidence than a folder name.
+   */
+  detect: (input: AdapterInput) => boolean;
   /**
    * Names roles and recovers routes. An adapter may only emit a role its
    * taxonomy declares, and a route only when method and pattern both come from
