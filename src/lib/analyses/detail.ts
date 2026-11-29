@@ -80,6 +80,7 @@ type FileRow = {
   path: string;
   folder: string;
   lines: number;
+  content_hash: string;
   fan_in: number;
   fan_out: number;
 };
@@ -107,6 +108,9 @@ export type AnalysisGraph = {
   roles: ParsedRole[];
   routes: ParsedRoute[];
   coverage: Coverage;
+  /** Server-side only: the explanation cache is keyed on these, never drawn. */
+  fileIds: Map<string, string>;
+  contentHashes: Map<string, string>;
 };
 
 /*
@@ -166,7 +170,7 @@ export async function getAnalysisGraph(
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await supabase
       .from("files")
-      .select("id, path, folder, lines, fan_in, fan_out")
+      .select("id, path, folder, lines, content_hash, fan_in, fan_out")
       .eq("analysis_id", analysis.id)
       .order("path", { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
@@ -289,5 +293,7 @@ export async function getAnalysisGraph(
     roles,
     routes,
     coverage,
+    fileIds: new Map(files.map((file) => [file.path, file.id])),
+    contentHashes: new Map(files.map((file) => [file.path, file.content_hash])),
   };
 }

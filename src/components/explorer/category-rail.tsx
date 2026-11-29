@@ -9,8 +9,8 @@ import { UNIDENTIFIED_CATEGORY_ID, UNIDENTIFIED_LABEL } from "@/lib/roles/taxono
   one dims everything outside it on the map; it never removes a file, because
   the shape of the whole repository is the thing being read.
 
-  Files no adapter named are one Unidentified row, so the rows always add up to
-  the file count without inventing a role for them.
+  Files neither the adapter nor the classifier could name are one Unidentified
+  row, so the rows always add up to the file count without inventing a role.
 */
 export type CategoryRailProps = {
   repoName: string;

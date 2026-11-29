@@ -17,6 +17,25 @@ export type RoleCategory = {
 export const UNIDENTIFIED_CATEGORY_ID = "unidentified";
 export const UNIDENTIFIED_LABEL = "Unidentified";
 
+/*
+  The classifier's vocabulary. None of these decide a route or an entry point,
+  so they can sit in the rail beside the framework's categories without
+  competing with the adapter's structural roles. An adapter is still validated
+  against its framework's list only; these are never emitted by convention.
+*/
+export const AI_ROLE_CATEGORIES = [
+  { id: "service", label: "Services" },
+  { id: "repository", label: "Repositories" },
+  { id: "model", label: "Models" },
+  { id: "util", label: "Utilities" },
+  { id: "config", label: "Config" },
+  { id: "component", label: "Components" },
+  { id: "hook", label: "Hooks" },
+] as const satisfies readonly RoleCategory[];
+
+/** Every answer the classifier may give. The prompt reads this list. */
+export type AiRole = (typeof AI_ROLE_CATEGORIES)[number]["id"];
+
 const TAXONOMY: Record<string, readonly RoleCategory[]> = {
   nextjs: [
     { id: "page", label: "Page routes" },
@@ -60,8 +79,28 @@ export function roleCategories(framework: string): readonly RoleCategory[] {
   return TAXONOMY[framework] ?? [];
 }
 
+/*
+  What the rail may show: the framework's categories in their fixed order, then
+  the classifier's categories that the framework does not already name. A role
+  the classifier assigns therefore appears once, in the framework's position
+  when both know it.
+*/
+export function allRoleCategories(
+  framework: string,
+): readonly RoleCategory[] {
+  const base = roleCategories(framework);
+  const seen = new Set(base.map((entry) => entry.id));
+
+  return [
+    ...base,
+    ...AI_ROLE_CATEGORIES.filter((entry) => !seen.has(entry.id)),
+  ];
+}
+
 export function roleLabel(framework: string, role: string): string {
-  const category = roleCategories(framework).find((entry) => entry.id === role);
+  const category = allRoleCategories(framework).find(
+    (entry) => entry.id === role,
+  );
   return category?.label ?? role;
 }
 

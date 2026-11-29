@@ -88,6 +88,7 @@ async function Workspace({ params }: { params: Promise<{ id: string }> }) {
         edges={graph.edges.length}
       />
       <Explorer
+        analysisId={analysis.id}
         repoName={analysis.project.name}
         framework={analysis.framework ?? "none"}
         files={graph.files}

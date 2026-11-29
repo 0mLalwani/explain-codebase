@@ -14,6 +14,7 @@ import { DetailPane } from "./detail-pane";
 import type { PaneTab, RevealRequest, Selection } from "./types";
 
 export type ExplorerProps = {
+  analysisId: string;
   repoName: string;
   framework: string;
   files: readonly SourceFile[];
@@ -29,6 +30,7 @@ export type ExplorerProps = {
   data already in the browser; nothing here fetches.
 */
 export function Explorer({
+  analysisId,
   repoName,
   framework,
   files,
@@ -147,6 +149,7 @@ export function Explorer({
         className="flex min-h-0 flex-col border-l border-border"
       >
         <DetailPane
+          analysisId={analysisId}
           repoName={repoName}
           framework={framework}
           files={files}

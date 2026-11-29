@@ -1,4 +1,5 @@
 import { formatBytes } from "@/lib/format";
+import { sha256 } from "@/lib/explain/hash";
 
 import { messageOf } from "./errors";
 
@@ -11,8 +12,17 @@ import { messageOf } from "./errors";
 
 const GITHUB_API = "https://api.github.com";
 const GITHUB_ARCHIVE = "https://codeload.github.com";
+const GITHUB_RAW = "https://raw.githubusercontent.com";
 const REQUEST_TIMEOUT_MS = 30_000;
 const ARCHIVE_TIMEOUT_MS = 120_000;
+
+/*
+  Every Explain click asks whether the analysis is still current. The head SHA
+  is one API call; holding it for a minute keeps a reader clicking through a
+  pane from spending the unauthenticated hourly budget on the same answer.
+*/
+const HEAD_TTL_MS = 60_000;
+const headCache = new Map<string, { sha: string; at: number }>();
 
 /*
   The archive is buffered in memory before it is extracted, so its size has to
@@ -209,6 +219,84 @@ async function readArchiveBody(response: Response): Promise<Uint8Array> {
   }
 
   return bytes;
+}
+
+/** The current default-branch commit, for deciding whether an analysis is behind. */
+export async function fetchHeadCommitSha(ref: RepositoryRef): Promise<string> {
+  const cached = headCache.get(ref.url);
+  if (cached !== undefined && Date.now() - cached.at < HEAD_TTL_MS) {
+    return cached.sha;
+  }
+
+  const commits = await githubJson(
+    `${GITHUB_API}/repos/${ref.owner}/${ref.name}/commits?per_page=1`,
+  );
+
+  if (!Array.isArray(commits) || commits.length === 0) {
+    throw new Error("This repository has no commits on its default branch.");
+  }
+
+  const commit = commits[0];
+  if (!isRecord(commit)) {
+    throw new Error("GitHub returned an unexpected commit response.");
+  }
+
+  const sha = text(commit.sha, "the commit id");
+  if (!/^[0-9a-f]{40}$/i.test(sha)) {
+    throw new Error("GitHub returned a commit id that is not a SHA.");
+  }
+
+  headCache.set(ref.url, { sha, at: Date.now() });
+  return sha;
+}
+
+export type FetchedFile = {
+  text: string;
+  /** sha256 of the raw bytes, the same value the parser stored. */
+  hash: string;
+};
+
+/*
+  File contents come from the exact commit that was parsed, not the branch. A
+  force-push can make the commit unreachable; that is reported rather than
+  silently explaining a different tree.
+*/
+export async function fetchFileAtCommit(
+  ref: RepositoryRef,
+  commitSha: string,
+  path: string,
+): Promise<FetchedFile> {
+  const encoded = path.split("/").map(encodeURIComponent).join("/");
+  const shortSha = commitSha.slice(0, 7);
+
+  let response: Response;
+  try {
+    response = await fetch(
+      `${GITHUB_RAW}/${ref.owner}/${ref.name}/${commitSha}/${encoded}`,
+      {
+        headers: { "User-Agent": "explain-codebase" },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      },
+    );
+  } catch (error) {
+    throw new Error(`Could not read ${path} from GitHub: ${messageOf(error)}`);
+  }
+
+  if (response.status === 404) {
+    throw new Error(
+      `${path} is not in the repository at commit ${shortSha}.`,
+    );
+  }
+  if (!response.ok) {
+    throw new Error(`GitHub returned ${response.status} for ${path}.`);
+  }
+
+  const bytes = new Uint8Array(await response.arrayBuffer());
+
+  return {
+    text: new TextDecoder("utf-8").decode(bytes),
+    hash: sha256(bytes),
+  };
 }
 
 export async function fetchRepositoryArchive(

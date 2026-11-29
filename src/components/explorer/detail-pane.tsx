@@ -22,9 +22,11 @@ import {
 import type { ParsedEdge, ParsedRole, ParsedRoute } from "@/lib/parser/types";
 import { frameworkLabel, roleLabel } from "@/lib/roles/taxonomy";
 
+import { ExplanationPane } from "./explanation-pane";
 import type { PaneTab, Selection } from "./types";
 
 export type DetailPaneProps = {
+  analysisId: string;
   repoName: string;
   framework: string;
   files: readonly SourceFile[];
@@ -788,17 +790,6 @@ function RouteTable({
   );
 }
 
-function ExplanationEmpty() {
-  return (
-    <div className="px-3 py-3">
-      <p className="text-[11px]">No explanation yet.</p>
-      <p className="mt-1 text-[10px] text-muted-foreground">
-        Explanations fill this tab once there is a model call behind them.
-      </p>
-    </div>
-  );
-}
-
 export function DetailPane(props: DetailPaneProps) {
   const { selection, tab, onTabChange } = props;
 
@@ -835,7 +826,13 @@ export function DetailPane(props: DetailPaneProps) {
         {tab === "routes" ? (
           <RouteTable {...props} />
         ) : tab === "explanation" ? (
-          <ExplanationEmpty />
+          <ExplanationPane
+            analysisId={props.analysisId}
+            selection={selection}
+            edges={props.edges}
+            folded={props.folded}
+            onSelectFile={props.onSelectFile}
+          />
         ) : selection === null ? (
           <RepositoryStructure
             {...props}

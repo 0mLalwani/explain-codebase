@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { isStale } from "@/lib/analyses/stale";
-import type { ParseResult } from "@/lib/parser/types";
+import type { ParsedRole, ParseResult } from "@/lib/parser/types";
 import type { Database, Json } from "@/lib/supabase/database.types";
 
 import type { RepositoryRef } from "./github";
@@ -251,6 +251,23 @@ export async function discardStoredRows(
     .eq("organization_id", organizationId);
 
   if (error) throw new Error(`Could not clear stored files: ${error.message}`);
+
+  /*
+    File explanations cascade with their file row. Folder explanations have no
+    file to cascade from, so a re-run has to clear them explicitly or the new
+    analysis would serve a paragraph about the old tree.
+  */
+  const { error: explanationError } = await client
+    .from("explanations")
+    .delete()
+    .eq("analysis_id", analysisId)
+    .eq("organization_id", organizationId);
+
+  if (explanationError) {
+    throw new Error(
+      `Could not clear stored explanations: ${explanationError.message}`,
+    );
+  }
 }
 
 export async function storeParseResult(
@@ -259,6 +276,10 @@ export async function storeParseResult(
     analysisId: string;
     organizationId: string;
     result: ParseResult;
+    /** Roles the classifier assigned to files no adapter named. */
+    aiRoles?: readonly ParsedRole[];
+    /** Appended to the final stage message, e.g. how labelling went. */
+    note?: string;
   },
 ): Promise<void> {
   const { analysisId, organizationId, result } = options;
@@ -326,8 +347,17 @@ export async function storeParseResult(
     if (error) throw new Error(`Could not store edges: ${error.message}`);
   }
 
-  const roleRows: Database["public"]["Tables"]["file_roles"]["Insert"][] =
-    result.roles.map((assignment) => {
+  const adapterPaths = new Set(result.roles.map((assignment) => assignment.path));
+  for (const assignment of options.aiRoles ?? []) {
+    if (adapterPaths.has(assignment.path)) {
+      throw new Error(
+        `The classifier labelled ${assignment.path}, which an adapter already named.`,
+      );
+    }
+  }
+
+  const roleRows: Database["public"]["Tables"]["file_roles"]["Insert"][] = [
+    ...result.roles.map((assignment) => {
       const fileId = fileIdByPath.get(assignment.path);
       if (!fileId) {
         throw new Error(
@@ -342,7 +372,24 @@ export async function storeParseResult(
         role: assignment.role,
         source: "adapter",
       };
-    });
+    }),
+    ...(options.aiRoles ?? []).map((assignment) => {
+      const fileId = fileIdByPath.get(assignment.path);
+      if (!fileId) {
+        throw new Error(
+          `The classifier labelled ${assignment.path}, which was not stored.`,
+        );
+      }
+
+      return {
+        analysis_id: analysisId,
+        organization_id: organizationId,
+        file_id: fileId,
+        role: assignment.role,
+        source: "ai",
+      };
+    }),
+  ];
 
   for (const part of chunk(roleRows, INSERT_CHUNK)) {
     const { error } = await client.from("file_roles").insert(part);
@@ -377,7 +424,7 @@ export async function storeParseResult(
     .update({
       status: "ready",
       stage: "store",
-      stage_message: `Stored ${result.files.length} files, ${result.edges.length} edges and ${result.routes.length} routes`,
+      stage_message: `Stored ${result.files.length} files, ${result.edges.length} edges and ${result.routes.length} routes${options.note ?? ""}`,
       framework: result.repo.framework,
       coverage: coverageJson(result),
       failure_reason: null,

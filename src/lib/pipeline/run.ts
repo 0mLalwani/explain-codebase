@@ -1,8 +1,10 @@
 import { formatBytes } from "@/lib/format";
 import { parseRepository } from "@/lib/parser/parse";
+import type { ParsedRole } from "@/lib/parser/types";
 
 import { extractRepositoryArchive } from "./archive";
 import { messageOf } from "./errors";
+import { labelUnidentified } from "./label";
 import {
   fetchRepositoryArchive,
   parseRepositoryUrl,
@@ -135,6 +137,39 @@ export async function runAnalysis(options: RunOptions): Promise<RunCounts> {
       );
 
       stage = "store";
+
+      /*
+        Labelling runs after the parser and before the map is marked ready, so
+        a file no adapter named already has its role when the repository opens.
+        A failed batch leaves those files unidentified and says so; it does not
+        fail an analysis whose graph is complete.
+      */
+      const unidentified = parsed.files.length - parsed.roles.length;
+      let aiRoles: ParsedRole[] = [];
+      let note = "";
+
+      if (unidentified > 0) {
+        await advance(
+          "store",
+          `Labelling ${unidentified} files no adapter identified`,
+        );
+
+        try {
+          const labelled = await labelUnidentified(
+            extracted.root,
+            parsed.files,
+            parsed.roles,
+          );
+          aiRoles = labelled.roles;
+          note =
+            labelled.failed === null
+              ? `; labelled ${aiRoles.length} of ${labelled.considered} unidentified files`
+              : `; ${labelled.failed}`;
+        } catch (error) {
+          note = `; labelling failed: ${messageOf(error)}`;
+        }
+      }
+
       await advance(
         "store",
         `Storing ${parsed.files.length} files and ${parsed.edges.length} edges`,
@@ -143,6 +178,8 @@ export async function runAnalysis(options: RunOptions): Promise<RunCounts> {
         analysisId,
         organizationId: options.organizationId,
         result: parsed,
+        aiRoles,
+        note,
       });
 
       return { files: parsed.files.length, edges: parsed.edges.length };
