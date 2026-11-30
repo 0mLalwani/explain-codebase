@@ -1,5 +1,5 @@
 /*
-  Phase 7 — the pipeline.
+  The pipeline.
 
   Analyses are no longer seed data. Delete the seeded projects; their analyses,
   files, edges, routes, roles, explanations and insights cascade. The two
@@ -32,7 +32,7 @@ alter table public.analyses
     check (stage is null or stage in ('fetch', 'select', 'parse', 'store'));
 
 /*
-  Edge kinds are the parser's vocabulary. The phase 2 constraint used different
+  Edge kinds are the parser's vocabulary. The original constraint used different
   spellings, which would have forced a translation in storage and made the
   database's contract disagree with the parser's.
 

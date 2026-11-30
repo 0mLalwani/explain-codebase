@@ -1,7 +1,7 @@
 import type { SourceFile } from "ts-morph";
 
 /*
-  The shape written to disk is a contract. Phase 4 and everything after reads
+  The shape written to disk is a contract. Everything that draws the map reads
   it and derives from it rather than reshaping it, so this file is the single
   place the output is described.
 */

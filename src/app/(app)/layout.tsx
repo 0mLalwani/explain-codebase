@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 /*
-  The shell: header now, and the three columns of phase 4 render inside main.
+  The shell: header, and the three columns render inside main.
   Nothing here rearranges later, and nothing moves without a click.
 */
 export default function WorkspaceLayout({ children }: LayoutProps<"/">) {

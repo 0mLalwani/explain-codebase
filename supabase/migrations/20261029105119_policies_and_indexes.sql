@@ -1,5 +1,5 @@
 /*
-  Phase 2, follow-up.
+  Follow-up to the schema migration.
 
   Two things the advisors caught after the first migration:
 

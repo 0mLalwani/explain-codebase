@@ -31,7 +31,8 @@ export function useSupabaseBrowserClient() {
   return useMemo(
     () =>
       createClient<Database>(url, publishableKey, {
-        accessToken: async () => (await getToken()) ?? "",
+        accessToken: async () =>
+          typeof window === "undefined" ? "" : ((await getToken()) ?? ""),
         auth: {
           persistSession: false,
           autoRefreshToken: false,

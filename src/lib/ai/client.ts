@@ -12,8 +12,8 @@ import OpenAI from "openai";
   The key is read when a call is made, not at module load, so the app still
   boots and builds without it.
 */
-export const AI_MODEL = "deepseek/deepseek-v4-flash-0731";
-
+// export const AI_MODEL = "deepseek/deepseek-v4-flash-0731";
+export const AI_MODEL = "mistralai/mistral-nemo";
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 
 let client: OpenAI | null = null;

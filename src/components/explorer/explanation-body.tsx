@@ -11,7 +11,7 @@ import { Fragment, type ReactNode } from "react";
 
   A path is only a link when it is in the set the model was handed. That set is
   computed from the same edge list that drew the map, so an invented path stays
-  plain text and the phase 11 check can catch it.
+  plain text rather than becoming a link.
 */
 
 export type ExplanationBodyProps = {

@@ -1,5 +1,5 @@
 /*
-  Phase 7 — live progress.
+  Live progress.
 
   The progress page subscribes to one channel per analysis. The payload is the
   stage, its message and the status, because those are the three things the page

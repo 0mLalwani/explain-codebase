@@ -1,8 +1,8 @@
 /*
-  Phase 9 — CommonJS.
+  CommonJS.
 
   A require() call is an edge like an import, with its own kind so the parser's
-  vocabulary and the database's agree. The phase 7 constraint listed three
+  vocabulary and the database's agree. The previous constraint listed three
   kinds; this adds the fourth.
 */
 alter table public.edges drop constraint edges_kind_check;

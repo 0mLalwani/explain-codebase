@@ -7,8 +7,8 @@
   express "media query OR attribute" in a single selector.
 
   Only the four decisions from the project doc live here: one blue accent,
-  greyscale surfaces, and a border. Phase 4 adds the file-kind hues the rail
-  needs; direction colours join them when edges are drawn.
+  greyscale surfaces, and a border. The file-kind hues and edge direction
+  colours are the only other colours.
 */
 :root {
   --surface: #ffffff;

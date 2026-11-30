@@ -1,10 +1,10 @@
 /*
-  Phase 2 — the workspace schema.
+  The workspace schema.
 
   organizations mirrors the identity provider's teams one-for-one by id. Every
   other table owns its rows through a foreign key to it, so deleting the row
   removes the whole tenancy. The bridge from a Clerk delete to that row is not
-  part of this phase.
+  wired up yet.
 
   Authorization lives in the policies at the bottom and nowhere else. RLS is
   enabled on every table, so a table that gains no policy returns nothing
@@ -48,8 +48,8 @@ create table public.analyses (
   status public.analysis_status not null default 'queued',
   commit_sha text,
   failure_reason text,
-  -- The coverage report belongs to the parser. Its shape is settled in phase 3,
-  -- so it is stored whole rather than broken into columns guessed at here.
+  -- The coverage report belongs to the parser. Its shape is the parser's
+  -- contract, so it is stored whole rather than broken into guessed columns.
   coverage jsonb,
   created_at timestamptz not null default now(),
   started_at timestamptz,
@@ -124,7 +124,7 @@ create table public.routes (
 
 /*
   One role per file. source says who decided it: an adapter by convention, or
-  the classifier in phase 10 for files convention could not name.
+  the classifier for files convention could not name.
 */
 create table public.file_roles (
   id uuid primary key default gen_random_uuid(),

@@ -1,12 +1,12 @@
 /*
-  Phase 2 seed.
+  Seed data.
 
-  There is nothing yet that creates a real analysis, and the acceptance check
-  needs two organizations with rows in every table. Fixed ids and
-  "on conflict do nothing" make this safe to run once.
+  There is nothing yet that creates a real analysis, and the dashboard needs
+  two organizations with rows in every table. Fixed ids and "on conflict do
+  nothing" make this safe to run once.
 
-  It is scaffolding. Phase 7 creates analyses from real parsing and this file
-  stops being applied.
+  It is scaffolding. Later migrations remove the seeded projects once real
+  analyses can be created.
 */
 
 insert into public.organizations (id, name)

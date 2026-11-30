@@ -8,8 +8,8 @@ import type { SourceFile } from "./fold";
 
   This is framework knowledge, and it is the one place allowed to read a path
   and decide what a file is. It sits here, not in the parser and not inside any
-  graph calculation, because phase 8 replaces it with real adapters: the
-  insights take the set as an argument and never look at a path themselves.
+  graph calculation, so the insights take the set as an argument and never look
+  at a path themselves.
 
   Convention only, no contents. A file wrongly left out goes missing from one
   list; a file wrongly included would be described as unused, which is worse.
