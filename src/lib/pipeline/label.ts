@@ -14,7 +14,7 @@ import type { ParsedFile, ParsedRole } from "@/lib/parser/types";
   answers with one of a fixed set of non-structural roles; anything else is
   dropped, and the file stays unidentified.
 */
-const MAX_LINES = 80;
+const MAX_CHARS = 3_000;
 
 export type LabelOutcome = {
   roles: ParsedRole[];
@@ -28,13 +28,20 @@ function shorten(message: string): string {
   return single.length <= 140 ? single : `${single.slice(0, 137)}…`;
 }
 
+/*
+  Measured in characters, not lines. A bundled or minified file is one line and
+  can be megabytes, which is what puts a batch over the model's context and
+  loses every file in it. The head of a file is what names imports and exports
+  anyway; the rest is rarely a better answer.
+*/
 function excerpt(text: string): string {
-  const lines = text.split("\n");
-  if (lines.length <= MAX_LINES) return text;
+  if (text.length <= MAX_CHARS) return text;
 
-  return `${lines.slice(0, MAX_LINES).join("\n")}\n… (${
-    lines.length - MAX_LINES
-  } more lines)`;
+  const cut = text.slice(0, MAX_CHARS);
+  const boundary = cut.lastIndexOf("\n");
+  const head = boundary > 0 ? cut.slice(0, boundary) : cut;
+
+  return `${head}\n… (${text.length - head.length} more characters)`;
 }
 
 export async function labelUnidentified(
@@ -79,9 +86,9 @@ export async function labelUnidentified(
     considered: unidentified.length,
     failed:
       outcome.stoppedBy !== null
-        ? `labelling stopped after ${outcome.batches} batches: ${shorten(outcome.stoppedBy)}`
-        : outcome.failedBatches === 0
+        ? `labelling stopped after ${outcome.calls} calls: ${shorten(outcome.stoppedBy)}`
+        : outcome.failedFiles === 0
           ? null
-          : `${outcome.failedBatches} of ${outcome.batches} labelling batches failed`,
+          : `${outcome.failedFiles} files could not be labelled`,
   };
 }
