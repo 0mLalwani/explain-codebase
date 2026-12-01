@@ -3,7 +3,7 @@
 *AGENTS.md
 .agents
 *skills-lock.json
-
+*.docx
 # dependencies
 /node_modules
 /.pnp
