@@ -161,10 +161,11 @@ export async function runAnalysis(options: RunOptions): Promise<RunCounts> {
             parsed.roles,
           );
           aiRoles = labelled.roles;
+          const labelledNote = `; labelled ${aiRoles.length} of ${labelled.considered} unidentified files`;
           note =
             labelled.failed === null
-              ? `; labelled ${aiRoles.length} of ${labelled.considered} unidentified files`
-              : `; ${labelled.failed}`;
+              ? labelledNote
+              : `${labelledNote}, ${labelled.failed}`;
         } catch (error) {
           note = `; labelling failed: ${messageOf(error)}`;
         }
