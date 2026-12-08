@@ -4,8 +4,9 @@ import { clerkMiddleware } from "@clerk/nextjs/server";
 // than three screens into a blank value.
 import "@/lib/env";
 
-function isAuthScreen(pathname: string) {
+function isPublicRoute(pathname: string) {
   return (
+    pathname === "/" ||
     pathname === "/sign-in" ||
     pathname.startsWith("/sign-in/") ||
     pathname === "/sign-up" ||
@@ -14,13 +15,13 @@ function isAuthScreen(pathname: string) {
 }
 
 /*
-  Deny by default. Only the auth screens pass through, so a route added later is
-  protected without anyone remembering to come back here. The redirect happens
-  in the middleware, which is why a protected page's HTML is never sent to a
-  signed-out visitor.
+  Deny by default. Only the landing page and auth screens pass through, so any
+  workspace route added later is protected without anyone remembering to come
+  back here. The redirect happens in the middleware, which is why a protected
+  page's HTML is never sent to a signed-out visitor.
 */
 export default clerkMiddleware(async (auth, request) => {
-  if (isAuthScreen(request.nextUrl.pathname)) {
+  if (isPublicRoute(request.nextUrl.pathname)) {
     return;
   }
 

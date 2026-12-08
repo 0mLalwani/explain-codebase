@@ -1,7 +1,5 @@
-import { redirect } from "next/navigation";
+import { LandingPage } from "@/components/landing/landing-page";
 
-/* The root is not a destination; the middleware decides whether /dashboard is
-   reachable. */
 export default function Home() {
-  redirect("/dashboard");
+  return <LandingPage />;
 }
