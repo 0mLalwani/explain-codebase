@@ -52,7 +52,7 @@ export function ThemeToggle() {
     <div
       role="group"
       aria-label="Theme"
-      className="flex items-center gap-0.5 rounded border border-border p-0.5"
+      className="inline-flex h-8 shrink-0 items-center gap-0.5 rounded-lg border border-border bg-surface-muted p-0.5"
     >
       {choices.map((choice) => (
         <button
@@ -61,7 +61,7 @@ export function ThemeToggle() {
           data-theme-choice={choice.value}
           onClick={() => store(choice.value)}
           aria-pressed={false}
-          className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+          className="h-7 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground sm:px-2.5"
         >
           {choice.label}
         </button>

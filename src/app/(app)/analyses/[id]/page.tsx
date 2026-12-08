@@ -4,6 +4,7 @@ import { Suspense } from "react";
 
 import { AnalysisHeader } from "@/components/explorer/analysis-header";
 import { Explorer } from "@/components/explorer/explorer";
+import { VoxelLogoLoader } from "@/components/loading/voxel-logo-loader";
 import { AnalysisProgress } from "@/components/progress/analysis-progress";
 import { getAnalysis, getAnalysisGraph } from "@/lib/analyses/detail";
 import { serverNow } from "@/lib/clock";
@@ -118,8 +119,8 @@ function AnalysisSkeleton() {
         <span className="h-3 w-48 rounded-sm bg-surface-muted" />
         <span className="h-3 w-24 rounded-sm bg-surface-muted" />
       </div>
-      <div className="flex flex-1 items-center justify-center">
-        <span className="h-3 w-32 rounded-sm bg-surface-muted" />
+      <div className="flex min-h-0 flex-1">
+        <VoxelLogoLoader label="Loading dependency map…" compact />
       </div>
     </div>
   );

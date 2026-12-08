@@ -21,7 +21,7 @@ type LiveState = {
 };
 
 const COLUMNS =
-  "grid grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)_9rem] items-baseline gap-x-4 border-b border-border px-3";
+  "grid grid-cols-[minmax(0,1.4fr)_5.5rem_minmax(0,1fr)_7.5rem] items-center gap-x-4 border-b border-border px-4";
 
 export function AnalysisList({
   items,
@@ -98,57 +98,69 @@ export function AnalysisList({
   }, [supabase, watching, router]);
 
   return (
-    <div className="min-h-0 overflow-auto">
+    <div className="overflow-hidden rounded-xl border border-border bg-surface-muted/25">
       <div
-        className={`${COLUMNS} py-1.5 text-[10px] uppercase tracking-wide text-muted-foreground`}
+        className={`${COLUMNS} bg-surface-muted/60 py-2.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground`}
       >
         <span>Repository</span>
-        <span>State</span>
-        <span>Detail</span>
-        <span>Created</span>
+        <span>Status</span>
+        <span className="hidden sm:block">Detail</span>
+        <span className="text-right">Created</span>
       </div>
-      {rows.map((row) => {
-        const stale = isStale(
-          row.status,
-          row.startedAt ?? row.createdAt,
-          now,
-        );
-        const detail = detailOf(row, stale);
+      <div className="divide-y divide-border/70">
+        {rows.map((row) => {
+          const stale = isStale(
+            row.status,
+            row.startedAt ?? row.createdAt,
+            now,
+          );
+          const detail = detailOf(row, stale);
+          const dotColor = stale
+            ? "bg-amber-400"
+            : row.status === "ready"
+              ? "bg-emerald-400"
+              : row.status === "failed"
+                ? "bg-red-400"
+                : "animate-pulse bg-accent";
 
-        return (
-          <Link
-            key={row.id}
-            href={`/analyses/${row.id}`}
-            className={`${COLUMNS} py-2 hover:bg-surface-muted`}
-          >
-            <span className="flex min-w-0 items-baseline gap-2">
-              <span className="truncate text-xs">{row.project.name}</span>
-              <span className="truncate font-mono text-[11px] text-muted-foreground">
-                {withoutProtocol(row.project.repoUrl)}
+          return (
+            <Link
+              key={row.id}
+              href={`/analyses/${row.id}`}
+              className="grid grid-cols-[minmax(0,1.4fr)_5.5rem_minmax(0,1fr)_7.5rem] items-center gap-x-4 px-4 py-3 transition-colors hover:bg-surface-muted/60"
+            >
+              <span className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2.5">
+                <span className="truncate text-sm font-medium text-foreground">
+                  {row.project.name}
+                </span>
+                <span className="truncate font-mono text-xs text-muted-foreground">
+                  {withoutProtocol(row.project.repoUrl)}
+                </span>
               </span>
-            </span>
-            <span className="font-mono text-[11px]">
-              {stale ? "stale" : row.status}
-            </span>
-            <span
-              className="truncate font-mono text-[11px] text-muted-foreground"
-              title={detail}
-            >
-              {detail}
-            </span>
-            {/* The time is formatted in the viewer's zone, so the server render
-                and the browser's first paint differ by design. */}
-            <time
-              dateTime={row.createdAt}
-              title={fullTimestamp(row.createdAt)}
-              suppressHydrationWarning
-              className="font-mono text-[11px] text-muted-foreground"
-            >
-              {timestamp(row.createdAt)}
-            </time>
-          </Link>
-        );
-      })}
+              <span className="inline-flex items-center gap-1.5 font-mono text-xs text-foreground">
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor}`} />
+                <span>{stale ? "stale" : row.status}</span>
+              </span>
+              <span
+                className="hidden truncate font-mono text-xs text-muted-foreground sm:block"
+                title={detail}
+              >
+                {detail || "—"}
+              </span>
+              {/* The time is formatted in the viewer's zone, so the server render
+                  and the browser's first paint differ by design. */}
+              <time
+                dateTime={row.createdAt}
+                title={fullTimestamp(row.createdAt)}
+                suppressHydrationWarning
+                className="text-right font-mono text-xs text-muted-foreground"
+              >
+                {timestamp(row.createdAt)}
+              </time>
+            </Link>
+          );
+        })}
+      </div>
     </div>
   );
 }
